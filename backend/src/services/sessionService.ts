@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import type mongoose from 'mongoose';
-import { getEnvConfig } from '../config/env.js';
+import { getEnvConfig, isCrossSiteProduction } from '../config/env.js';
 import { Session, type ISession } from '../models/Session.js';
 import { User, type IUser, type UserRole } from '../models/User.js';
 
@@ -115,19 +115,32 @@ export async function revokeUserSessions(
   await Session.deleteMany({ userId });
 }
 
+export function getClearSessionCookieOptions(): {
+  httpOnly: boolean;
+  sameSite: 'lax' | 'none';
+  secure: boolean;
+  path: string;
+} {
+  const config = getEnvConfig();
+  const crossSite = isCrossSiteProduction(config);
+  const isProd = config.nodeEnv === 'production';
+  return {
+    httpOnly: true,
+    sameSite: crossSite ? 'none' : 'lax',
+    secure: isProd,
+    path: '/',
+  };
+}
+
 export function getSessionCookieOptions(expiresAt?: Date): {
   httpOnly: boolean;
-  sameSite: 'lax';
+  sameSite: 'lax' | 'none';
   secure: boolean;
   path: string;
   expires?: Date;
 } {
-  const isProd = getEnvConfig().nodeEnv === 'production';
   return {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: isProd,
-    path: '/',
+    ...getClearSessionCookieOptions(),
     ...(expiresAt ? { expires: expiresAt } : {}),
   };
 }

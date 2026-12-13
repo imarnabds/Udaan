@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { getEnvConfig } from '../config/env.js';
+import { getEnvConfig, isCrossSiteProduction } from '../config/env.js';
 import { ForbiddenError } from '../utils/errors.js';
 
 export const CSRF_COOKIE_NAME = 'XSRF-TOKEN';
@@ -9,22 +9,26 @@ export const CSRF_HEADER_NAME = 'x-csrf-token';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const CSRF_EXEMPT_PATHS = new Set(['/api/auth/login']);
 
-export function issueCsrfToken(res: Response): string {
-  const token = crypto.randomBytes(32).toString('hex');
-  const isProd = getEnvConfig().nodeEnv === 'production';
-
-  res.cookie(CSRF_COOKIE_NAME, token, {
+function getCsrfCookieOptions() {
+  const config = getEnvConfig();
+  const crossSite = isCrossSiteProduction(config);
+  const isProd = config.nodeEnv === 'production';
+  return {
     httpOnly: false,
-    sameSite: 'lax',
+    sameSite: (crossSite ? 'none' : 'lax') as 'lax' | 'none',
     secure: isProd,
     path: '/',
-  });
+  };
+}
 
+export function issueCsrfToken(res: Response): string {
+  const token = crypto.randomBytes(32).toString('hex');
+  res.cookie(CSRF_COOKIE_NAME, token, getCsrfCookieOptions());
   return token;
 }
 
 export function clearCsrfToken(res: Response): void {
-  res.clearCookie(CSRF_COOKIE_NAME, { path: '/' });
+  res.clearCookie(CSRF_COOKIE_NAME, getCsrfCookieOptions());
 }
 
 function isOriginAllowed(originHeader: string, allowedOrigin: string): boolean {

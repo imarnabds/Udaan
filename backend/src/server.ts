@@ -18,26 +18,34 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  const isProd = config.nodeEnv === 'production';
+  const listenHost = isProd ? '0.0.0.0' : '127.0.0.1';
+
   const app = createApp();
   const httpServerV4 = http.createServer(app);
   const io = initSocketServer(httpServerV4);
 
-  httpServerV4.listen(config.port, '127.0.0.1', () => {
-    console.log(`IPO Management Portal backend listening on http://localhost:${config.port}`);
+  httpServerV4.listen(config.port, listenHost, () => {
+    const labelHost = isProd ? '0.0.0.0' : 'localhost';
+    console.log(`Udaan backend listening on http://${labelHost}:${config.port}`);
   });
 
-  // Also bind IPv6 loopback (::1) so http://localhost on Windows resolves without delay
-  const httpServerV6 = http.createServer(app);
-  httpServerV6.on('error', () => {
-    // Ignore if IPv6 loopback is unavailable on host
-  });
-  httpServerV6.listen(config.port, '::1', () => {
-    io.attach(httpServerV6);
-  });
+  let httpServerV6: http.Server | null = null;
+  if (!isProd) {
+    // Also bind IPv6 loopback (::1) so http://localhost on Windows resolves without delay
+    const serverV6 = http.createServer(app);
+    httpServerV6 = serverV6;
+    serverV6.on('error', () => {
+      // Ignore if IPv6 loopback is unavailable on host
+    });
+    serverV6.listen(config.port, '::1', () => {
+      io.attach(serverV6);
+    });
+  }
 
   const shutdown = async (signal: string) => {
     console.log(`Received ${signal}, shutting down cleanly...`);
-    httpServerV6.close();
+    httpServerV6?.close();
     httpServerV4.close(async () => {
       await disconnectDatabase();
       process.exit(0);

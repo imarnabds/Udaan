@@ -1,10 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { getEnvConfig } from '../src/config/env.js';
 import { seedInitialAdmin } from '../src/jobs/seedAdmin.js';
 import { Session } from '../src/models/Session.js';
 import { User } from '../src/models/User.js';
 import { hashPassword } from '../src/services/passwordService.js';
-import { closeTestDb, connectTestDb, loginAs, resetTestDatabase } from './helpers/testDb.js';
+import {
+  closeTestDb,
+  connectTestDb,
+  loginAs,
+  resetTestDatabase,
+  setupTestEnv,
+} from './helpers/testDb.js';
 
 describe('Authentication & Session Security', () => {
   beforeAll(async () => {
@@ -165,5 +172,94 @@ describe('Authentication & Session Security', () => {
       .post('/api/auth/login')
       .send({ username: 'arnab', password: 'BadPassword1!' });
     expect(rateLimitedRes.status).toBe(429);
+  });
+
+  it('keeps initial admin seeding idempotent across restarts and enforces cross-site SameSite=None; Secure cookies and strict CORS in production', async () => {
+    const seedFirst = await seedInitialAdmin();
+    expect(seedFirst.created).toBe(true);
+
+    // Rotate password, then run seed again (simulating restart before removing bootstrap var)
+    const adminDoc = await User.findOne({ username: 'arnab' }).select('+passwordHash');
+    expect(adminDoc).toBeTruthy();
+    const rotatedHash = await hashPassword('RotatedProd#2026!');
+    adminDoc!.passwordHash = rotatedHash;
+    adminDoc!.mustChangePassword = false;
+    await adminDoc!.save();
+
+    const seedSecond = await seedInitialAdmin();
+    expect(seedSecond.created).toBe(false);
+    const adminAfter = await User.findOne({ username: 'arnab' }).select('+passwordHash');
+    expect(adminAfter?.passwordHash).toBe(rotatedHash);
+
+    // Simulate production deployment against https://udaan.vercel.app (with bootstrap var removed)
+    process.env.NODE_ENV = 'production';
+    process.env.FRONTEND_URL = 'https://udaan.vercel.app/';
+    delete process.env.ADMIN_INITIAL_PASSWORD;
+    const prodConfig = getEnvConfig(true);
+    expect(prodConfig.frontendUrl).toBe('https://udaan.vercel.app');
+    expect(prodConfig.adminInitialPassword).toBeUndefined();
+
+    try {
+      const app = createApp();
+      const supertest = (await import('supertest')).default;
+
+      // Disallowed origin must not receive CORS allow header and mutations must fail CSRF origin check
+      const badOriginRes = await supertest(app)
+        .post('/api/auth/login')
+        .set('Origin', 'https://evil.example')
+        .send({ username: 'arnab', password: 'RotatedProd#2026!' });
+      expect(badOriginRes.status).toBe(403);
+      expect(badOriginRes.body.error.code).toBe('CSRF_ORIGIN_INVALID');
+      expect(badOriginRes.headers['access-control-allow-origin']).toBeUndefined();
+
+      // Allowed exact Vercel origin receives credentialed CORS + HttpOnly Secure SameSite=None cookies
+      const loginRes = await supertest(app)
+        .post('/api/auth/login')
+        .set('Origin', 'https://udaan.vercel.app')
+        .send({ username: 'arnab', password: 'RotatedProd#2026!' })
+        .expect(200);
+
+      expect(loginRes.headers['access-control-allow-origin']).toBe('https://udaan.vercel.app');
+      expect(loginRes.headers['access-control-allow-credentials']).toBe('true');
+
+      const setCookies = loginRes.headers['set-cookie'] as unknown as string[];
+      const sessionCookie = setCookies.find((c) => c.startsWith('ipo_session='));
+      const csrfCookie = setCookies.find((c) => c.startsWith('XSRF-TOKEN='));
+      expect(sessionCookie).toContain('HttpOnly');
+      expect(sessionCookie).toContain('Secure');
+      expect(sessionCookie).toContain('SameSite=None');
+      expect(csrfCookie).toContain('Secure');
+      expect(csrfCookie).toContain('SameSite=None');
+      expect(csrfCookie).not.toContain('HttpOnly');
+
+      const cookiePairs = setCookies.map((c) => c.split(';')[0]).join('; ');
+      const csrfToken = loginRes.body.data.csrfToken as string;
+
+      // Authenticated /api/auth/me works over cross-origin headers
+      await supertest(app)
+        .get('/api/auth/me')
+        .set('Origin', 'https://udaan.vercel.app')
+        .set('Cookie', cookiePairs)
+        .expect(200);
+
+      // Logout clears cookies with matching SameSite=None; Secure attributes
+      const logoutRes = await supertest(app)
+        .post('/api/auth/logout')
+        .set('Origin', 'https://udaan.vercel.app')
+        .set('Cookie', cookiePairs)
+        .set('X-CSRF-Token', csrfToken)
+        .send({})
+        .expect(200);
+
+      const clearCookies = logoutRes.headers['set-cookie'] as unknown as string[];
+      const clearedSession = clearCookies.find((c) => c.startsWith('ipo_session='));
+      const clearedCsrf = clearCookies.find((c) => c.startsWith('XSRF-TOKEN='));
+      expect(clearedSession).toContain('SameSite=None');
+      expect(clearedSession).toContain('Secure');
+      expect(clearedCsrf).toContain('SameSite=None');
+      expect(clearedCsrf).toContain('Secure');
+    } finally {
+      setupTestEnv();
+    }
   });
 });

@@ -3,7 +3,7 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { getDatabaseStatus } from './config/database.js';
-import { getEnvConfig } from './config/env.js';
+import { getEnvConfig, isCrossSiteProduction } from './config/env.js';
 import { verifyCsrf } from './middleware/csrfMiddleware.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createApiRateLimiter } from './middleware/rateLimiters.js';
@@ -18,19 +18,27 @@ export interface CreateAppOptions {
 
 export function createApp(options: CreateAppOptions = {}): Express {
   const config = getEnvConfig();
+  const crossSite = isCrossSiteProduction(config);
   const app = express();
 
   app.set('trust proxy', 1);
 
   app.use(
     helmet({
-      crossOriginResourcePolicy: { policy: 'same-site' },
+      crossOriginResourcePolicy: { policy: crossSite ? 'cross-origin' : 'same-site' },
     }),
   );
 
   app.use(
     cors({
-      origin: config.frontendUrl,
+      origin: (origin, callback) => {
+        // Non-browser requests (e.g., platform /api/health probes) omit Origin;
+        // credentialed browser requests must strictly match the configured frontend origin.
+        if (!origin) {
+          return callback(null, false);
+        }
+        return callback(null, origin === config.frontendUrl);
+      },
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'X-CSRF-Token'],

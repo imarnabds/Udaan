@@ -33,7 +33,11 @@ const hexOrBase64KeySchema = z
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  FRONTEND_URL: z.string().url().default('http://localhost:5173'),
+  FRONTEND_URL: z
+    .string()
+    .url()
+    .default('http://localhost:5173')
+    .transform((val) => new URL(val).origin),
   MONGODB_URI: z.string().trim().min(1, 'MONGODB_URI is required'),
   SESSION_SECRET: z
     .string()
@@ -42,7 +46,10 @@ const envSchema = z.object({
   DATA_ENCRYPTION_KEY: hexOrBase64KeySchema,
   ADMIN_USERNAME: z.string().trim().toLowerCase().min(2).default('arnab'),
   ADMIN_NAME: z.string().trim().min(2).default('Arnab'),
-  ADMIN_INITIAL_PASSWORD: z.string().optional(),
+  ADMIN_INITIAL_PASSWORD: z
+    .string()
+    .optional()
+    .transform((val) => (val && val.trim().length > 0 ? val.trim() : undefined)),
   SESSION_TTL_HOURS: z.coerce.number().positive().max(720).default(12),
 });
 
@@ -88,4 +95,8 @@ export function getEnvConfig(forceReload = false): AppConfig {
   };
 
   return cachedConfig;
+}
+
+export function isCrossSiteProduction(config: AppConfig = getEnvConfig()): boolean {
+  return config.nodeEnv === 'production' && config.frontendUrl.startsWith('https://');
 }

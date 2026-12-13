@@ -1,11 +1,11 @@
 import type { Request, Response } from 'express';
-import { getEnvConfig } from '../config/env.js';
 import { issueCsrfToken, clearCsrfToken } from '../middleware/csrfMiddleware.js';
 import { User } from '../models/User.js';
 import { recordAuditLog } from '../services/auditService.js';
 import { hashPassword, verifyDummyPassword, verifyPassword } from '../services/passwordService.js';
 import {
   createSession,
+  getClearSessionCookieOptions,
   getSessionCookieOptions,
   revokeSessionByToken,
   revokeUserSessions,
@@ -63,13 +63,7 @@ export async function logoutController(req: Request, res: Response): Promise<voi
     await revokeSessionByToken(token);
   }
 
-  const isProd = getEnvConfig().nodeEnv === 'production';
-  res.clearCookie(SESSION_COOKIE_NAME, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: isProd,
-    path: '/',
-  });
+  res.clearCookie(SESSION_COOKIE_NAME, getClearSessionCookieOptions());
   clearCsrfToken(res);
 
   sendSuccess(res, { loggedOut: true });

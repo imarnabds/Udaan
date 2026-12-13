@@ -1,0 +1,54 @@
+import http from 'node:http';
+import { createApp } from './app.js';
+import { connectDatabase, disconnectDatabase } from './config/database.js';
+import { getEnvConfig } from './config/env.js';
+import { seedInitialAdmin } from './jobs/seedAdmin.js';
+import { initSocketServer } from './sockets/socketServer.js';
+
+async function bootstrap(): Promise<void> {
+  const config = getEnvConfig();
+
+  await connectDatabase(config.mongodbUri);
+  console.log(`Connected to MongoDB (${config.mongodbUri.replace(/\/\/[^@]+@/, '//***@')})`);
+
+  if (config.adminInitialPassword) {
+    const seedResult = await seedInitialAdmin();
+    if (seedResult.created) {
+      console.log(`Seeded initial administrator account: ${seedResult.username}`);
+    }
+  }
+
+  const app = createApp();
+  const httpServerV4 = http.createServer(app);
+  const io = initSocketServer(httpServerV4);
+
+  httpServerV4.listen(config.port, '127.0.0.1', () => {
+    console.log(`IPO Management Portal backend listening on http://localhost:${config.port}`);
+  });
+
+  // Also bind IPv6 loopback (::1) so http://localhost on Windows resolves without delay
+  const httpServerV6 = http.createServer(app);
+  httpServerV6.on('error', () => {
+    // Ignore if IPv6 loopback is unavailable on host
+  });
+  httpServerV6.listen(config.port, '::1', () => {
+    io.attach(httpServerV6);
+  });
+
+  const shutdown = async (signal: string) => {
+    console.log(`Received ${signal}, shutting down cleanly...`);
+    httpServerV6.close();
+    httpServerV4.close(async () => {
+      await disconnectDatabase();
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+}
+
+bootstrap().catch((err: unknown) => {
+  console.error('Failed to start backend server:', err instanceof Error ? err.message : err);
+  process.exit(1);
+});

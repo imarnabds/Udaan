@@ -1,0 +1,69 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express, { type Express } from 'express';
+import helmet from 'helmet';
+import { getDatabaseStatus } from './config/database.js';
+import { getEnvConfig } from './config/env.js';
+import { verifyCsrf } from './middleware/csrfMiddleware.js';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { createApiRateLimiter } from './middleware/rateLimiters.js';
+import { createAdminRouter } from './routes/adminRoutes.js';
+import { createAuthRouter } from './routes/authRoutes.js';
+import { createUserRouter } from './routes/userRoutes.js';
+
+export interface CreateAppOptions {
+  loginRateLimitMax?: number;
+  apiRateLimitMax?: number;
+}
+
+export function createApp(options: CreateAppOptions = {}): Express {
+  const config = getEnvConfig();
+  const app = express();
+
+  app.set('trust proxy', 1);
+
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'same-site' },
+    }),
+  );
+
+  app.use(
+    cors({
+      origin: config.frontendUrl,
+      credentials: true,
+      methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+    }),
+  );
+
+  app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
+  app.use(createApiRateLimiter(options.apiRateLimitMax ?? 600));
+
+  app.get('/api/health', (_req, res) => {
+    const dbStatus = getDatabaseStatus();
+    const statusCode = dbStatus.connected ? 200 : 503;
+
+    res.status(statusCode).json({
+      success: dbStatus.connected,
+      data: {
+        status: dbStatus.connected ? 'ok' : 'degraded',
+        service: 'ipo-management-portal-api',
+        database: dbStatus,
+        timestamp: new Date().toISOString(),
+      },
+    });
+  });
+
+  app.use(verifyCsrf);
+
+  app.use('/api/auth', createAuthRouter(options.loginRateLimitMax ?? 10));
+  app.use('/api/admin', createAdminRouter());
+  app.use('/api/user', createUserRouter());
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

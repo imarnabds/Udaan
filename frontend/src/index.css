@@ -1,0 +1,155 @@
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Institutional Luxury — Light Mode */
+  --bg-canvas: #f5f1e8;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #faf7f0;
+  --bg-surface-subtle: #efeae0;
+
+  --forest-primary: #14251f;
+  --forest-secondary: #263b32;
+  --forest-deep: #0d1914;
+
+  --sidebar-bg: #14251f;
+  --sidebar-hover: #263b32;
+  --sidebar-border: #263b32;
+  --sidebar-text: #f5f1e8;
+  --sidebar-muted: #a6b4ad;
+  --sidebar-active-bg: rgba(177, 138, 82, 0.16);
+
+  --accent-gold: #b18a52;
+  --accent-gold-hover: #9b7642;
+  --accent-gold-soft: rgba(177, 138, 82, 0.14);
+  --accent-gold-border: rgba(177, 138, 82, 0.38);
+
+  --text-primary: #202923;
+  --text-secondary: #727b74;
+  --text-muted: #8a928b;
+
+  --border-default: #e5e1d8;
+  --border-strong: #d4cec2;
+
+  --action-primary-bg: #14251f;
+  --action-primary-hover: #263b32;
+  --action-primary-fg: #f5f1e8;
+
+  --status-success: #2d6a4f;
+  --status-success-fg: #21513b;
+  --status-success-bg: #edf5f0;
+  --status-success-border: #c5ddd0;
+
+  --status-warning: #9a6b2f;
+  --status-warning-fg: #7a521f;
+  --status-warning-bg: #faf3e6;
+  --status-warning-border: #e5d1ac;
+
+  --status-danger: #9e3b3b;
+  --status-danger-fg: #822b2b;
+  --status-danger-bg: #fbf0f0;
+  --status-danger-border: #e5c3c3;
+
+  --overlay-backdrop: rgba(13, 25, 20, 0.48);
+  --focus-ring: #b18a52;
+  --shadow-card: 0 1px 2px rgba(20, 37, 31, 0.04), 0 4px 12px rgba(20, 37, 31, 0.03);
+  --shadow-elevated: 0 8px 24px -4px rgba(13, 25, 20, 0.12), 0 2px 6px rgba(13, 25, 20, 0.06);
+}
+
+.dark {
+  /* Institutional Luxury — Dark Mode */
+  --bg-canvas: #111a17;
+  --bg-surface: #1c2923;
+  --bg-surface-elevated: #24332b;
+  --bg-surface-subtle: #16211c;
+
+  --forest-primary: #1c2923;
+  --forest-secondary: #24332b;
+  --forest-deep: #0d1512;
+
+  --sidebar-bg: #0d1512;
+  --sidebar-hover: #1c2923;
+  --sidebar-border: #24332b;
+  --sidebar-text: #f3f0e8;
+  --sidebar-muted: #8c9991;
+  --sidebar-active-bg: rgba(196, 164, 107, 0.14);
+
+  --accent-gold: #c4a46b;
+  --accent-gold-hover: #d1b581;
+  --accent-gold-soft: rgba(196, 164, 107, 0.16);
+  --accent-gold-border: rgba(196, 164, 107, 0.36);
+
+  --text-primary: #f3f0e8;
+  --text-secondary: #a6b0a8;
+  --text-muted: #7f8c84;
+
+  --border-default: #34433a;
+  --border-strong: #44574c;
+
+  --action-primary-bg: #c4a46b;
+  --action-primary-hover: #d1b581;
+  --action-primary-fg: #0d1512;
+
+  --status-success: #52a37d;
+  --status-success-fg: #8dd1b0;
+  --status-success-bg: #162c22;
+  --status-success-border: #2c5240;
+
+  --status-warning: #c99a5b;
+  --status-warning-fg: #e2bd87;
+  --status-warning-bg: #292216;
+  --status-warning-border: #4e3f23;
+
+  --status-danger: #c96868;
+  --status-danger-fg: #e39494;
+  --status-danger-bg: #2c1919;
+  --status-danger-border: #532c2c;
+
+  --overlay-backdrop: rgba(6, 11, 9, 0.72);
+  --focus-ring: #c4a46b;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28), 0 6px 16px rgba(0, 0, 0, 0.16);
+  --shadow-elevated: 0 12px 32px -4px rgba(0, 0, 0, 0.45), 0 4px 10px rgba(0, 0, 0, 0.24);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  * {
+    border-color: var(--border-default);
+  }
+}
+
+/* Smooth 250ms color transition exclusively when switching themes */
+html.theme-animating,
+html.theme-animating *,
+html.theme-animating *::before,
+html.theme-animating *::after {
+  transition-property: background-color, border-color, color, fill, stroke !important;
+  transition-duration: 250ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.theme-animating,
+  html.theme-animating *,
+  html.theme-animating *::before,
+  html.theme-animating *::after {
+    transition-duration: 0ms !important;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

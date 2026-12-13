@@ -1,0 +1,575 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const INITIAL_ADMIN_PASSWORD = process.env.E2E_ADMIN_INITIAL_PASSWORD ?? 'ArnabE2EInit#2026!';
+const NEW_ADMIN_PASSWORD = 'ArnabE2EStrong#2026!';
+const USER_PASSWORD = 'UserE2EPass#2026!';
+
+function attachConsoleGuards(page: Page, errors: string[]) {
+  page.on('pageerror', (err) => {
+    errors.push(`pageerror: ${err.message}`);
+  });
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      const text = msg.text();
+      // Ignore expected 401/403/409 network console noise during negative/duplicate tests
+      if (!text.includes('401') && !text.includes('403') && !text.includes('409')) {
+        errors.push(`console.error: ${text}`);
+      }
+    }
+  });
+  page.on('response', (res) => {
+    if (res.status() === 404) {
+      errors.push(`404 response: ${res.url()}`);
+    }
+  });
+}
+
+async function loginThroughUi(page: Page, username: string, password: string) {
+  await page.goto('/login');
+  await page.getByLabel('Username').fill(username);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+}
+
+async function navigateViaSidebar(page: Page, label: string) {
+  const sidebar = page.locator('aside[aria-label="Sidebar Container"]');
+  if ((await sidebar.getAttribute('data-expanded')) !== 'true') {
+    await page.getByTestId('udaan-sidebar-toggle').click();
+    await expect(sidebar).toHaveAttribute('data-expanded', 'true');
+  }
+  await sidebar.getByRole('link', { name: label, exact: true }).click();
+}
+
+test.describe('Udaan Investor Workspace End-to-End Flows', () => {
+  test('complete two-stage IPO publish, user request, approval, X/Y/Z entry, 3-button status updates, read-only reveal, and real-time sync', async ({
+    browser,
+  }) => {
+    const consoleErrors: string[] = [];
+
+    const adminContext = await browser.newContext();
+    const adminPage = await adminContext.newPage();
+    attachConsoleGuards(adminPage, consoleErrors);
+
+    // 1. Invalid login rejected + seeded admin first login -> forced password change
+    await loginThroughUi(adminPage, 'arnab', 'WrongPassword123!');
+    await expect(adminPage.getByRole('alert')).toContainText('Invalid username or password');
+
+    await loginThroughUi(adminPage, 'arnab', INITIAL_ADMIN_PASSWORD);
+    await expect(adminPage).toHaveURL(/\/change-password$/);
+    await expect(adminPage.getByText('Password Update Required')).toBeVisible();
+
+    await adminPage.getByLabel('Current Password').fill(INITIAL_ADMIN_PASSWORD);
+    await adminPage.getByLabel('New Password', { exact: true }).fill(NEW_ADMIN_PASSWORD);
+    await adminPage.getByLabel('Confirm New Password').fill(NEW_ADMIN_PASSWORD);
+    await adminPage.getByRole('button', { name: 'Update Password' }).click();
+    await expect(adminPage).toHaveURL(/\/admin$/);
+
+    // 2. Create Users: Ashutosh, Abhay, Raushan
+    await navigateViaSidebar(adminPage, 'User Management');
+    for (const u of [
+      { name: 'Ashutosh', username: 'ashutosh', email: 'ashutosh@example.com' },
+      { name: 'Abhay', username: 'abhay', email: 'abhay@example.com' },
+      { name: 'Raushan', username: 'raushan', email: 'raushan@example.com' },
+    ]) {
+      await adminPage.getByRole('button', { name: 'Add User' }).first().click();
+      await adminPage.getByLabel('Full Name').fill(u.name);
+      await adminPage.getByLabel('Username').fill(u.username);
+      await adminPage.getByLabel('Email (Optional)').fill(u.email);
+      await adminPage.getByLabel('Initial Password').fill(USER_PASSWORD);
+      await adminPage.getByLabel('Require password change on first login').uncheck();
+      await adminPage.getByRole('dialog').getByRole('button', { name: 'Create User' }).click();
+      await expect(adminPage.getByRole('cell', { name: `@${u.username}` })).toBeVisible();
+    }
+
+    // 3. Open User Contexts for Ashutosh and Abhay
+    const ashutoshContext = await browser.newContext();
+    const ashutoshPage = await ashutoshContext.newPage();
+    attachConsoleGuards(ashutoshPage, consoleErrors);
+    await loginThroughUi(ashutoshPage, 'ashutosh', USER_PASSWORD);
+    await expect(ashutoshPage).toHaveURL(/\/dashboard$/);
+    await expect(ashutoshPage.getByText('Live Sync')).toBeVisible();
+
+    const abhayContext = await browser.newContext();
+    const abhayPage = await abhayContext.newPage();
+    attachConsoleGuards(abhayPage, consoleErrors);
+    await loginThroughUi(abhayPage, 'abhay', USER_PASSWORD);
+    await expect(abhayPage).toHaveURL(/\/dashboard$/);
+    await expect(abhayPage.getByText('Live Sync')).toBeVisible();
+
+    // Intercept Ashutosh's network responses to guarantee PAN is NEVER exposed over HTTP
+    const userNetworkPayloads: string[] = [];
+    ashutoshPage.on('response', async (res) => {
+      if (res.url().includes('/api/user/')) {
+        try {
+          userNetworkPayloads.push(await res.text());
+        } catch {
+          /* ignore aborted bodies */
+        }
+      }
+    });
+
+    // Verify Abhay cannot navigate to /admin
+    await abhayPage.goto('/admin');
+    await expect(abhayPage).toHaveURL(/\/dashboard$/);
+
+    // 4. Arnab creates Atomberg IPO with IPO Price ₹1,450 as Draft -> Ashutosh does NOT see it on Available IPOs
+    await navigateViaSidebar(adminPage, 'IPO Management');
+    await adminPage.getByRole('button', { name: 'Create IPO' }).first().click();
+    await adminPage.getByLabel('IPO Name').fill('Atomberg IPO');
+    await adminPage.getByLabel('Company Name').fill('Atomberg Technologies');
+    await adminPage.getByLabel('IPO Price').fill('1450');
+    await adminPage.getByLabel('Opening Date').fill('2026-12-10');
+    await adminPage.getByLabel('Closing Date').fill('2026-12-12');
+    await adminPage.getByRole('dialog').getByLabel('IPO Status').click();
+    await adminPage.getByRole('option', { name: 'Open' }).click();
+    await adminPage.getByRole('dialog').getByRole('button', { name: 'Create IPO' }).click();
+    await expect(adminPage.getByRole('cell', { name: 'Atomberg IPO' })).toBeVisible();
+    await expect(adminPage.getByRole('cell', { name: '₹1,450' })).toBeVisible();
+    await expect(adminPage.getByRole('cell', { name: 'Draft' })).toBeVisible();
+
+    await navigateViaSidebar(ashutoshPage, 'Available IPOs');
+    await expect(ashutoshPage.getByText('No published IPOs available')).toBeVisible();
+
+    // 5. Arnab publishes Atomberg IPO -> Ashutosh's Available IPOs updates in real time with ₹1,450!
+    await adminPage.getByRole('button', { name: 'Publish' }).click();
+    await expect(adminPage.getByRole('cell', { name: 'Published' })).toBeVisible();
+    await expect(ashutoshPage.getByRole('cell', { name: 'Atomberg IPO' })).toBeVisible();
+    await expect(ashutoshPage.getByRole('cell', { name: '₹1,450' })).toBeVisible();
+
+    // Open IPO Details modal on Ashutosh's Available IPOs and check IPO Price
+    await ashutoshPage.getByRole('button', { name: 'Details' }).click();
+    await expect(ashutoshPage.getByRole('dialog').getByText('₹1,450')).toBeVisible();
+    await ashutoshPage.keyboard.press('Escape');
+
+    // 6. Ashutosh clicks Request to Apply -> confirms -> Arnab reviews and approves
+    await ashutoshPage.getByRole('button', { name: 'Request to Apply' }).click();
+    await ashutoshPage.getByRole('button', { name: 'Confirm Request' }).click();
+    await expect(ashutoshPage.getByRole('button', { name: 'Pending Approval' })).toBeVisible();
+
+    // Ashutosh checks My IPO Requests
+    await navigateViaSidebar(ashutoshPage, 'My IPO Requests');
+    await expect(ashutoshPage.getByRole('heading', { name: 'My IPO Requests' })).toBeVisible();
+    await expect(ashutoshPage.getByRole('cell', { name: 'PENDING', exact: true })).toBeVisible();
+
+    // Arnab navigates to IPO Requests -> approves Ashutosh's request
+    await navigateViaSidebar(adminPage, 'IPO Requests');
+    await expect(adminPage.getByRole('cell', { name: 'Atomberg IPO' })).toBeVisible();
+    await adminPage.getByRole('button', { name: 'Review' }).click();
+    await adminPage.getByRole('dialog').getByRole('button', { name: 'Approve Request' }).click();
+    await expect(adminPage.getByRole('cell', { name: 'APPROVED' })).toBeVisible();
+
+    // Ashutosh's My IPO Requests updates live without page reload!
+    await expect(ashutoshPage.getByRole('cell', { name: 'APPROVED' })).toBeVisible();
+
+    // Navigate Ashutosh to My Applications via the approved request's table link
+    await ashutoshPage.locator('tbody').getByRole('link', { name: /My Applications/ }).click();
+    await expect(ashutoshPage).toHaveURL(/\/my-applications\?ipoId=/);
+
+    // 7. Arnab goes to Applicant Management -> selects Ashutosh -> selects Atomberg IPO -> enters X, Y, Z
+    await navigateViaSidebar(adminPage, 'Applicant Management');
+    await expect(adminPage).toHaveURL(/\/admin\/applications$/);
+
+    await adminPage.getByRole('combobox', { name: 'Step 1 Select User' }).click();
+    await adminPage
+      .locator('[data-radix-popper-content-wrapper]')
+      .getByRole('button', { name: /Ashutosh/ })
+      .click();
+
+    await adminPage.getByRole('combobox', { name: 'Step 2 Select IPO' }).click();
+    await adminPage
+      .locator('[data-radix-popper-content-wrapper]')
+      .getByRole('button', { name: /Atomberg IPO/ })
+      .click();
+
+    const applicants = [
+      { name: 'X', upi: 'x@okaxis', pan: 'ABCDE1234F', statusLabel: 'Applied' },
+      { name: 'Y', upi: 'y@okhdfcbank', pan: 'FGHIJ5678K', statusLabel: 'Allotted' },
+      { name: 'Z', upi: 'z@oksbi', pan: 'LMNOP1234Q', statusLabel: 'Not Allotted' },
+    ];
+
+    for (const a of applicants) {
+      await adminPage.getByRole('button', { name: 'Add Applicant' }).first().click();
+      const dialog = adminPage.getByRole('dialog');
+      await dialog.getByLabel('Applicant Full Name').fill(a.name);
+      await dialog.getByLabel('UPI ID').fill(a.upi);
+      await dialog.getByLabel('PAN Number').fill(a.pan);
+      await dialog.getByLabel('Application Status').click();
+      await adminPage.getByRole('option', { name: a.statusLabel, exact: true }).click();
+      await dialog.getByRole('button', { name: 'Save Applicant' }).click();
+      await expect(adminPage.locator('tbody').getByRole('cell', { name: a.name, exact: true })).toBeVisible();
+    }
+
+    // Verify 3 status buttons exist beside X and Admin can reveal & view full PAN
+    const rowX = adminPage.locator('tbody tr').filter({
+      has: adminPage.getByRole('cell', { name: 'X', exact: true }),
+    });
+    await expect(rowX.getByRole('button', { name: 'Applied', exact: true })).toBeVisible();
+    await expect(rowX.getByRole('button', { name: 'Allotted', exact: true })).toBeVisible();
+    await expect(rowX.getByRole('button', { name: 'Not Allotted', exact: true })).toBeVisible();
+    await rowX.getByRole('button', { name: 'Reveal' }).click();
+    await expect(adminPage.getByRole('cell', { name: 'ABCDE1234F' })).toBeVisible();
+
+    // Admin opens Edit on X and views complete PAN inside dialog
+    await rowX.getByRole('button', { name: 'Edit' }).click();
+    await expect(adminPage.getByRole('dialog').getByText('ABCDE1234F')).toBeVisible();
+    await adminPage.keyboard.press('Escape');
+
+    // 8. Ashutosh's My Applications receives X, Y, Z in real time with NO PAN column/data, read-only UPI reveal!
+    await expect(ashutoshPage.locator('tbody').getByRole('cell', { name: 'X', exact: true })).toBeVisible();
+    await expect(ashutoshPage.locator('tbody').getByRole('cell', { name: 'Y', exact: true })).toBeVisible();
+    await expect(ashutoshPage.locator('tbody').getByRole('cell', { name: 'Z', exact: true })).toBeVisible();
+    await expect(ashutoshPage.getByRole('columnheader', { name: /PAN/i })).toHaveCount(0);
+    await expect(ashutoshPage.getByText('ABCDE****F')).toHaveCount(0);
+    await expect(ashutoshPage.getByText('ABCDE1234F')).toHaveCount(0);
+    await expect(ashutoshPage.getByRole('cell', { name: 'x***@okaxis' })).toBeVisible();
+
+    // Ensure Ashutosh has NO Add/Edit/Delete controls
+    await expect(ashutoshPage.getByRole('button', { name: 'Add Applicant' })).toHaveCount(0);
+    await expect(ashutoshPage.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+    await expect(ashutoshPage.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+
+    // Reveal X's UPI ID read-only in Ashutosh's view (PAN still omitted!)
+    const ashRowX = ashutoshPage.locator('tbody tr').filter({ hasText: 'x***@okaxis' });
+    await ashRowX.getByRole('button', { name: 'Reveal' }).click();
+    await expect(ashutoshPage.getByRole('cell', { name: 'x@okaxis' })).toBeVisible();
+    await expect(ashutoshPage.getByText('ABCDE1234F')).toHaveCount(0);
+
+    // Verify all intercepted HTTP payloads sent to Ashutosh NEVER included PAN
+    const joinedPayloads = userNetworkPayloads.join('\n');
+    expect(joinedPayloads).not.toContain('panMasked');
+    expect(joinedPayloads).not.toContain('ABCDE1234F');
+    expect(joinedPayloads).not.toContain('ABCDE****F');
+
+    // Abhay sees ZERO records
+    await navigateViaSidebar(abhayPage, 'My Applications');
+    await expect(abhayPage.getByText('No applicant records found')).toBeVisible();
+
+    // 9. Arnab clicks the inline "Allotted" button beside X -> Ashutosh's UI updates live
+    await rowX.getByRole('button', { name: 'Allotted', exact: true }).click();
+    await expect(
+      ashutoshPage
+        .locator('tbody tr')
+        .filter({ hasText: 'x@okaxis' })
+        .getByText('Allotted', { exact: true }),
+    ).toBeVisible();
+
+    // 10. Arnab soft-deletes Z -> disappears from Ashutosh's active view
+    const rowZ = adminPage.locator('tbody tr').filter({ hasText: 'z***@oksbi' });
+    await rowZ.getByRole('button', { name: 'Delete' }).click();
+    await adminPage.getByRole('button', { name: 'Confirm Soft Delete' }).click();
+    await expect(ashutoshPage.locator('tbody').getByRole('cell', { name: 'Z', exact: true })).toHaveCount(0);
+
+    // 11. Audit logs retain history without unmasked PAN/UPI
+    await navigateViaSidebar(adminPage, 'Activity Logs');
+    await expect(adminPage.locator('tbody').getByText('APPROVE_IPO_REQUEST').first()).toBeVisible();
+    await expect(adminPage.locator('tbody').getByText('SOFT_DELETE_APPLICATION').first()).toBeVisible();
+    const auditContent = await adminPage.content();
+    expect(auditContent).not.toContain('ABCDE1234F');
+    expect(auditContent).not.toContain('x@okaxis');
+
+    await adminContext.close();
+    await ashutoshContext.close();
+    await abhayContext.close();
+
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('verifies Udaan branding, bird-checkmark logo, intelligent pointer sidebar, main resize, mobile logo toggle, Light/Dark themes, and accessibility across all pages', async ({
+    browser,
+  }) => {
+    const consoleErrors: string[] = [];
+
+    // 1. Browser title, Udaan branding & OS dark mode first visit without FOUC
+    const osDarkContext = await browser.newContext({ colorScheme: 'dark' });
+    const osDarkPage = await osDarkContext.newPage();
+    attachConsoleGuards(osDarkPage, consoleErrors);
+    await osDarkPage.goto('/login');
+    await expect(osDarkPage).toHaveTitle('Udaan | Investor Workspace');
+    await expect(osDarkPage.getByText('Udaan').first()).toBeVisible();
+    await expect(osDarkPage.getByText('Investor Workspace').first()).toBeVisible();
+    await expect(osDarkPage.locator('html')).toHaveClass(/dark/);
+    const loginSvgCount = await osDarkPage.locator('svg path').count();
+    expect(loginSvgCount).toBeGreaterThanOrEqual(3);
+    await osDarkContext.close();
+
+    // 2. Light Mode session for Admin + Intelligent Desktop Sidebar Verification (1280x720)
+    const adminContext = await browser.newContext({
+      colorScheme: 'light',
+      viewport: { width: 1280, height: 720 },
+    });
+    const adminPage = await adminContext.newPage();
+    attachConsoleGuards(adminPage, consoleErrors);
+    await loginThroughUi(adminPage, 'arnab', NEW_ADMIN_PASSWORD);
+    await expect(adminPage).toHaveURL(/\/admin$/);
+    await expect(adminPage.locator('html')).not.toHaveClass(/dark/);
+
+    // Verify no stale IPO Portal branding remains visible
+    const bodyText = await adminPage.locator('body').innerText();
+    expect(bodyText).not.toContain('IPO Management Portal');
+    expect(bodyText).not.toContain('IPO Portal');
+
+    // Verify completely hidden initial sidebar state (only Udaan bird logo button visible)
+    const sidebar = adminPage.locator('aside[aria-label="Sidebar Container"]');
+    const birdToggle = adminPage.getByTestId('udaan-sidebar-toggle');
+    const mainEl = adminPage.locator('main');
+
+    await expect(birdToggle).toBeVisible();
+    await expect(birdToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(sidebar).toHaveAttribute('data-expanded', 'false');
+
+    const initialLayout = await adminPage.evaluate(() => {
+      const aside = document.querySelector('aside[aria-label="Sidebar Container"]')!;
+      const asideStyle = window.getComputedStyle(aside);
+      const main = document.querySelector('main')!;
+      return {
+        bodyBg: window.getComputedStyle(document.body).backgroundColor,
+        sidebarBg: asideStyle.backgroundColor,
+        sidebarBorderRightWidth: asideStyle.borderRightWidth,
+        sidebarWidth: aside.getBoundingClientRect().width,
+        mainWidth: main.getBoundingClientRect().width,
+      };
+    });
+    expect(initialLayout.bodyBg).toBe('rgb(245, 241, 232)'); // #F5F1E8
+    expect(initialLayout.sidebarBg).toBe('rgb(20, 37, 31)'); // #14251F
+    expect(initialLayout.sidebarWidth).toBe(0); // Completely hidden rail (0px)
+    expect(initialLayout.sidebarBorderRightWidth).toBe('0px'); // No visible border strip when hidden
+
+    // Hover directly over Udaan bird logo button -> opens full sidebar + resizes main workspace
+    await birdToggle.hover();
+    await expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    await adminPage.waitForTimeout(330);
+    const expandedLayout = await adminPage.evaluate(() => ({
+      sidebarWidth: document
+        .querySelector('aside[aria-label="Sidebar Container"]')!
+        .getBoundingClientRect().width,
+      mainWidth: document.querySelector('main')!.getBoundingClientRect().width,
+      hasHorizontalOverflow:
+        document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }));
+    expect(expandedLayout.sidebarWidth).toBeGreaterThanOrEqual(258);
+    expect(expandedLayout.mainWidth).toBeLessThan(initialLayout.mainWidth - 200);
+    expect(expandedLayout.hasHorizontalOverflow).toBe(false);
+
+    // Move smoothly across navigation items inside sidebar -> must stay expanded without flicker
+    await adminPage.mouse.move(100, 140);
+    await adminPage.waitForTimeout(80);
+    await adminPage.mouse.move(100, 260);
+    await expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    await expect(sidebar.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: 'Logout', exact: true })).toBeVisible();
+
+    // Leave sidebar onto main workspace -> collapses completely after delay & restores full main width
+    await adminPage.mouse.move(640, 300);
+    await adminPage.waitForTimeout(600);
+    await expect(sidebar).toHaveAttribute('data-expanded', 'false');
+    const collapsedLayout = await adminPage.evaluate(() => ({
+      sidebarWidth: document
+        .querySelector('aside[aria-label="Sidebar Container"]')!
+        .getBoundingClientRect().width,
+      mainWidth: document.querySelector('main')!.getBoundingClientRect().width,
+    }));
+    expect(collapsedLayout.sidebarWidth).toBe(0);
+    expect(collapsedLayout.mainWidth).toBeGreaterThan(expandedLayout.mainWidth + 200);
+    expect(await mainEl.isVisible()).toBe(true);
+
+    // Test left-edge activation zone (x=6px) -> auto-opens, then move out to collapse
+    await adminPage.mouse.move(6, 200);
+    await expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    await adminPage.mouse.move(640, 300);
+    await adminPage.waitForTimeout(600);
+    await expect(sidebar).toHaveAttribute('data-expanded', 'false');
+
+    // Test clicking bird logo on desktop: click opens and pins even after moving mouse away; click again closes on demand
+    await birdToggle.click();
+    await expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    await adminPage.mouse.move(640, 300);
+    await adminPage.waitForTimeout(350);
+    await expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    await birdToggle.click();
+    await expect(sidebar).toHaveAttribute('data-expanded', 'false');
+
+    const adminRoutes = [
+      { label: 'Dashboard', heading: 'Administrative Overview' },
+      { label: 'User Management', heading: 'User Management' },
+      { label: 'IPO Management', heading: 'IPO Management' },
+      { label: 'IPO Requests', heading: 'IPO Requests' },
+      { label: 'Applicant Management', heading: 'Applicant Management' },
+      { label: 'Activity Logs', heading: 'Activity & Audit Logs' },
+      { label: 'Settings', heading: 'Account Settings' },
+    ];
+
+    for (const r of adminRoutes) {
+      await navigateViaSidebar(adminPage, r.label);
+      await expect(adminPage.getByRole('heading', { name: r.heading })).toBeVisible();
+    }
+
+    // Verify Appearance & Display Mode section is completely removed on Admin Settings without layout gap
+    await expect(adminPage).toHaveURL(/\/admin\/settings$/);
+    await expect(adminPage.getByText('Appearance & Display Mode')).toHaveCount(0);
+    await expect(adminPage.getByText('Persisted locally')).toHaveCount(0);
+    await expect(
+      adminPage.getByRole('radio', { name: /Light Mode|Dark Mode|System Default/i }),
+    ).toHaveCount(0);
+    await expect(
+      adminPage.getByRole('heading', { name: 'Verified Identity', exact: true }),
+    ).toBeVisible();
+    await expect(
+      adminPage.getByRole('heading', { name: 'Password & Session Security', exact: true }),
+    ).toBeVisible();
+    const adminSettingsGap = await adminPage.evaluate(() => {
+      const header = document.querySelector('h1')!.getBoundingClientRect();
+      const identityHeading = Array.from(document.querySelectorAll('h3'))
+        .find((el) => el.textContent?.trim() === 'Verified Identity')!
+        .closest('[class*="rounded"]')!
+        .getBoundingClientRect();
+      return identityHeading.top - header.bottom;
+    });
+    expect(adminSettingsGap).toBeLessThan(120);
+
+    // 3. Test browser back/forward navigation
+    await adminPage.goBack();
+    await expect(adminPage).toHaveURL(/\/admin\/audit-logs$/);
+    await expect(adminPage.getByRole('heading', { name: 'Activity & Audit Logs' })).toBeVisible();
+    await adminPage.goForward();
+    await expect(adminPage).toHaveURL(/\/admin\/settings$/);
+
+    // 4. Test Tablet (900x768) tap toggle via the SAME Udaan bird logo button
+    await adminPage.setViewportSize({ width: 900, height: 768 });
+    await expect(birdToggle).toBeVisible();
+    await birdToggle.click();
+    await expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    await birdToggle.click();
+    await expect(sidebar).toHaveAttribute('data-expanded', 'false');
+    await adminPage.setViewportSize({ width: 1280, height: 720 });
+
+    // 5. Switch to Dark Mode via header toggle & verify all Admin pages + persistence across reload and logout/login
+    await adminPage.getByRole('button', { name: 'Switch to dark mode' }).click();
+    await expect(adminPage.locator('html')).toHaveClass(/dark/);
+    await expect(adminPage.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
+
+    await adminPage.waitForTimeout(320);
+    const darkColors = await adminPage.evaluate(() => ({
+      bodyBg: window.getComputedStyle(document.body).backgroundColor,
+      sidebarBg: window.getComputedStyle(
+        document.querySelector('aside[aria-label="Sidebar Container"]')!,
+      ).backgroundColor,
+    }));
+    expect(darkColors.bodyBg).toBe('rgb(17, 26, 23)'); // #111A17
+    expect(darkColors.sidebarBg).toBe('rgb(13, 21, 18)'); // #0D1512
+
+    for (const r of adminRoutes) {
+      await navigateViaSidebar(adminPage, r.label);
+      await expect(adminPage.getByRole('heading', { name: r.heading })).toBeVisible();
+    }
+    await expect(adminPage.getByText('Appearance & Display Mode')).toHaveCount(0);
+
+    // Test Notifications popover & distribution chart presence on Dashboard
+    await navigateViaSidebar(adminPage, 'Dashboard');
+    await expect(adminPage.getByText('Applicant Allotment Distribution')).toBeVisible();
+    await adminPage.getByRole('button', { name: 'Notifications' }).click();
+    await expect(adminPage.getByText('Notifications').first()).toBeVisible();
+    await adminPage.keyboard.press('Escape');
+
+    // Persistence across reload & logout/login
+    await adminPage.reload();
+    await expect(adminPage.locator('html')).toHaveClass(/dark/);
+    await expect(sidebar).toHaveAttribute('data-expanded', 'false');
+
+    await birdToggle.click();
+    await expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    await sidebar.getByRole('button', { name: 'Logout' }).click();
+    await expect(adminPage).toHaveURL(/\/login$/);
+    await expect(adminPage.locator('html')).toHaveClass(/dark/);
+
+    await loginThroughUi(adminPage, 'arnab', NEW_ADMIN_PASSWORD);
+    await expect(adminPage).toHaveURL(/\/admin$/);
+    await expect(adminPage.locator('html')).toHaveClass(/dark/);
+    await adminContext.close();
+
+    // 6. User Pages in Light & Dark Mode + Mobile Udaan Bird Logo Toggle + Reduced Motion
+    const userContext = await browser.newContext({ colorScheme: 'light' });
+    const userPage = await userContext.newPage();
+    attachConsoleGuards(userPage, consoleErrors);
+    await loginThroughUi(userPage, 'ashutosh', USER_PASSWORD);
+    await expect(userPage).toHaveURL(/\/dashboard$/);
+
+    const userRoutes = [
+      { label: 'Dashboard', heading: "Ashutosh's IPO Dashboard" },
+      { label: 'Available IPOs', heading: 'Available IPOs' },
+      { label: 'My IPO Requests', heading: 'My IPO Requests' },
+      { label: 'My Applications', heading: 'My Applications' },
+      { label: 'Notifications', heading: 'Notifications' },
+      { label: 'Profile', heading: 'My Profile & Preferences' },
+    ];
+
+    // Light Mode pass
+    for (const r of userRoutes) {
+      await navigateViaSidebar(userPage, r.label);
+      await expect(userPage.getByRole('heading', { name: r.heading })).toBeVisible();
+    }
+
+    // Verify Appearance & Display Mode section is also absent on User Profile & switch via header toggle
+    await expect(userPage.getByText('Appearance & Display Mode')).toHaveCount(0);
+    await expect(userPage.getByText('Persisted locally')).toHaveCount(0);
+    await expect(userPage.getByRole('radio', { name: /Light Mode|Dark Mode|System Default/i })).toHaveCount(0);
+    await userPage.getByRole('button', { name: 'Switch to dark mode' }).click();
+    await expect(userPage.locator('html')).toHaveClass(/dark/);
+    await userPage.reload();
+    await expect(userPage.locator('html')).toHaveClass(/dark/);
+
+    // Dark Mode pass
+    for (const r of userRoutes) {
+      await navigateViaSidebar(userPage, r.label);
+      await expect(userPage.getByRole('heading', { name: r.heading })).toBeVisible();
+    }
+
+    // Mobile responsiveness check + Udaan bird logo toggle (1st tap opens, 2nd tap closes, Escape closes, backdrop closes, nav click closes)
+    await userPage.setViewportSize({ width: 390, height: 844 });
+    const mobileLogoToggle = userPage.getByTestId('udaan-sidebar-toggle');
+    await expect(mobileLogoToggle).toHaveAttribute('aria-controls', 'udaan-mobile-drawer');
+    await expect(mobileLogoToggle).toHaveAttribute('aria-expanded', 'false');
+
+    // First tap opens drawer + locks body scroll
+    await mobileLogoToggle.click();
+    await expect(mobileLogoToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(userPage.getByTestId('mobile-drawer-panel')).toBeVisible();
+    expect(await userPage.evaluate(() => document.body.style.overflow)).toBe('hidden');
+
+    // Second tap on SAME bird-logo button closes drawer + unlocks body scroll
+    await mobileLogoToggle.click();
+    await expect(mobileLogoToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(userPage.getByTestId('mobile-drawer-panel')).toHaveCount(0);
+    expect(await userPage.evaluate(() => document.body.style.overflow)).toBe('');
+
+    // Open again -> close via Escape key
+    await mobileLogoToggle.click();
+    await expect(userPage.getByTestId('mobile-drawer-panel')).toBeVisible();
+    await userPage.keyboard.press('Escape');
+    await expect(userPage.getByTestId('mobile-drawer-panel')).toHaveCount(0);
+
+    // Open again -> close via backdrop tap
+    await mobileLogoToggle.click();
+    await expect(userPage.getByTestId('mobile-drawer-backdrop')).toBeVisible();
+    await userPage.getByTestId('mobile-drawer-backdrop').click({ position: { x: 350, y: 200 } });
+    await expect(userPage.getByTestId('mobile-drawer-panel')).toHaveCount(0);
+
+    // Zero horizontal overflow on mobile
+    const hasOverflow = await userPage.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(hasOverflow).toBe(false);
+
+    // Reduced motion check + nav click auto-closes drawer
+    await userPage.emulateMedia({ reducedMotion: 'reduce' });
+    await mobileLogoToggle.click();
+    await userPage
+      .getByTestId('mobile-drawer-panel')
+      .getByRole('link', { name: 'Available IPOs', exact: true })
+      .click();
+    await expect(userPage.getByRole('heading', { name: 'Available IPOs' })).toBeVisible();
+    await expect(userPage.getByTestId('mobile-drawer-panel')).toHaveCount(0);
+
+    await userContext.close();
+    expect(consoleErrors).toEqual([]);
+  });
+});

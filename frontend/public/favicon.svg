@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="7" fill="#14251F" />
+  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.25" stroke="#B18A52" stroke-opacity="0.45" stroke-width="1.5" />
+  <!-- Trailing upper wing silhouette -->
+  <path
+    d="M9.2 10.2C11.9 10.7 14.3 12.1 16.4 14.3C14.7 15.1 13.3 16.2 12.2 17.5C11.1 15.1 10.1 12.7 9.2 10.2Z"
+    fill="#C4A46B"
+    fill-opacity="0.55"
+  />
+  <!-- Primary ascending checkmark-bird silhouette -->
+  <path
+    d="M5.2 16.6C7.6 16.7 9.7 18.0 11.7 21.0C15.9 15.0 20.9 10.3 26.8 6.8C22.4 10.8 18.2 15.9 13.7 23.6C12.9 25.0 11.1 25.1 10.1 23.9C8.5 21.8 6.9 19.3 5.2 16.6Z"
+    fill="#C4A46B"
+  />
+  <!-- Sleek forward flight crest -->
+  <path
+    d="M21.8 10.7C23.7 10.4 25.4 10.6 27.1 11.2C25.3 12.1 23.6 12.7 21.9 12.8L21.8 10.7Z"
+    fill="#F5F1E8"
+  />
+</svg>

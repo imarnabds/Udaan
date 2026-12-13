@@ -1,0 +1,94 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build & bundler outputs
+dist/
+**/dist/
+build/
+**/build/
+.vite/
+**/.vite/
+.next/
+**/.next/
+*.tsbuildinfo
+
+# Environment variables & secrets (NEVER commit actual secrets)
+.env
+.env.*
+**/.env
+**/.env.*
+.env.local
+.env.production
+**/.env.local
+**/.env.production
+!.env.example
+!**/.env.example
+
+# Logs & debug outputs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Test outputs & coverage artifacts
+coverage/
+**/coverage/
+playwright-report/
+**/playwright-report/
+test-results/
+**/test-results/
+blob-report/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+
+# Database dumps & MongoDB backups
+dump/
+**/dump/
+backups/
+**/backups/
+db-backups/
+*.archive
+*.archive.gz
+*.bson
+*.dump
+*.sql
+*.sqlite
+
+# Private keys, certificates, credentials & session/upload artifacts
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.secret
+*.secrets.*
+credentials.json
+secrets/
+sessions/
+*.session
+cookies.txt
+uploads/
+**/uploads/
+.vercel/
+.render/
+
+# OS / Editor metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+._*
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*.iml

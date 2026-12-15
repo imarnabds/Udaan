@@ -1,9 +1,13 @@
 import type { Request, Response } from 'express';
 import { Application, type ApplicationStatus } from '../models/Application.js';
-import { AuditLog } from '../models/AuditLog.js';
+import { AuditLog, type AuditEntityType } from '../models/AuditLog.js';
 import { Ipo } from '../models/Ipo.js';
 import { IpoRequest } from '../models/IpoRequest.js';
 import { User } from '../models/User.js';
+import {
+  ensureConsentForApplication,
+  resetConsentOnApplicationMutation,
+} from '../services/allotment/consentService.js';
 import { recordAuditLog } from '../services/auditService.js';
 import {
   decryptSensitiveField,
@@ -182,6 +186,12 @@ export async function createApplicationController(req: Request, res: Response): 
       createdBy: adminId,
       updatedBy: adminId,
     });
+
+    await ensureConsentForApplication({
+      applicationId: created._id,
+      userId: targetUser._id,
+      ipoId: targetIpo._id,
+    });
   } finally {
     inFlightApplicantCreates.delete(lockKey);
   }
@@ -288,6 +298,7 @@ export async function updateApplicationController(req: Request, res: Response): 
   }
 
   const nextPanNormalized = payload.pan ? payload.pan.trim().toUpperCase() : previousPanPlain;
+  const panChanged = payload.pan !== undefined && nextPanNormalized !== previousPanPlain;
   if (
     targetUser._id.toString() !== previousUserIdStr ||
     targetIpo._id.toString() !== previousIpoIdStr
@@ -333,6 +344,13 @@ export async function updateApplicationController(req: Request, res: Response): 
   application.updatedBy = adminId;
 
   await application.save();
+  await resetConsentOnApplicationMutation({
+    adminId,
+    application,
+    previousUserId: previousUserIdStr,
+    previousIpoId: previousIpoIdStr,
+    panChanged,
+  });
   await application.populate('userId', 'name username');
   await application.populate('ipoId', 'ipoName companyName ipoPrice status');
 
@@ -515,7 +533,7 @@ export async function listAuditLogsController(req: Request, res: Response): Prom
     page: number;
     limit: number;
     search: string;
-    entityType: 'ALL' | 'USER' | 'IPO' | 'IPO_REQUEST' | 'APPLICATION' | 'AUTH';
+    entityType: 'ALL' | AuditEntityType;
     action: string;
   };
 

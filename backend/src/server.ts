@@ -3,6 +3,10 @@ import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { getEnvConfig } from './config/env.js';
 import { seedInitialAdmin } from './jobs/seedAdmin.js';
+import {
+  startAllotmentScheduler,
+  stopAllotmentScheduler,
+} from './services/allotment/allotmentScheduler.js';
 import { initSocketServer } from './sockets/socketServer.js';
 
 async function bootstrap(): Promise<void> {
@@ -28,6 +32,9 @@ async function bootstrap(): Promise<void> {
   httpServerV4.listen(config.port, listenHost, () => {
     const labelHost = isProd ? '0.0.0.0' : 'localhost';
     console.log(`Udaan backend listening on http://${labelHost}:${config.port}`);
+    if (config.nodeEnv !== 'test') {
+      startAllotmentScheduler();
+    }
   });
 
   let httpServerV6: http.Server | null = null;
@@ -45,6 +52,7 @@ async function bootstrap(): Promise<void> {
 
   const shutdown = async (signal: string) => {
     console.log(`Received ${signal}, shutting down cleanly...`);
+    stopAllotmentScheduler();
     httpServerV6?.close();
     httpServerV4.close(async () => {
       await disconnectDatabase();

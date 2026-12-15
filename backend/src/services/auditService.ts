@@ -4,8 +4,13 @@ import { type AuditEntityType, AuditLog } from '../models/AuditLog.js';
 
 const FORBIDDEN_AUDIT_KEYS = new Set([
   'pan',
+  'pannumber',
+  'pan_number',
+  'panplaintext',
+  'decryptedpan',
   'upiid',
   'upi',
+  'upihandle',
   'panencrypted',
   'upiencrypted',
   'password',
@@ -15,6 +20,16 @@ const FORBIDDEN_AUDIT_KEYS = new Set([
   'token',
   'tokenhash',
 ]);
+
+function sanitizeAuditValue(val: unknown): unknown {
+  if (Array.isArray(val)) {
+    return val.map((item) => sanitizeAuditValue(item));
+  }
+  if (val && typeof val === 'object' && !(val instanceof Date)) {
+    return stripSensitiveKeys(val as Record<string, unknown>);
+  }
+  return val;
+}
 
 function stripSensitiveKeys(
   value: Record<string, unknown> | null | undefined,
@@ -30,11 +45,7 @@ function stripSensitiveKeys(
       continue;
     }
 
-    if (val && typeof val === 'object' && !Array.isArray(val) && !(val instanceof Date)) {
-      sanitized[key] = stripSensitiveKeys(val as Record<string, unknown>);
-    } else {
-      sanitized[key] = val;
-    }
+    sanitized[key] = sanitizeAuditValue(val);
   }
   return sanitized;
 }

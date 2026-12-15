@@ -1,6 +1,15 @@
 import mongoose, { type Document, Schema } from 'mongoose';
 
-export type AuditEntityType = 'USER' | 'IPO' | 'IPO_REQUEST' | 'APPLICATION' | 'AUTH';
+export type AuditEntityType =
+  | 'USER'
+  | 'IPO'
+  | 'IPO_REQUEST'
+  | 'APPLICATION'
+  | 'AUTH'
+  | 'ALLOTMENT_CONSENT'
+  | 'ALLOTMENT_PROVIDER'
+  | 'ALLOTMENT_IMPORT'
+  | 'ALLOTMENT_CHECK';
 
 export interface IAuditLog extends Document {
   _id: mongoose.Types.ObjectId;
@@ -28,7 +37,17 @@ const auditLogSchema = new Schema<IAuditLog>(
     },
     entityType: {
       type: String,
-      enum: ['USER', 'IPO', 'IPO_REQUEST', 'APPLICATION', 'AUTH'],
+      enum: [
+        'USER',
+        'IPO',
+        'IPO_REQUEST',
+        'APPLICATION',
+        'AUTH',
+        'ALLOTMENT_CONSENT',
+        'ALLOTMENT_PROVIDER',
+        'ALLOTMENT_IMPORT',
+        'ALLOTMENT_CHECK',
+      ],
       required: true,
     },
     entityId: {

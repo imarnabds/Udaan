@@ -1,6 +1,26 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  applyImportBatchExactMatchesController,
+  importAllotmentReportController,
+  listAllotmentRunsController,
+  listImportBatchesController,
+  listVerificationRecordsController,
+  resolveVerificationRecordController,
+  triggerAllotmentRunController,
+  triggerSingleApplicationCheckController,
+  uploadReportMiddleware,
+} from '../controllers/allotmentOperationsController.js';
+import {
+  bulkVerifyAdminConsentController,
+  getIpoFeasibilityController,
+  listAdminAllotmentConsentsController,
+  listAllotmentProvidersController,
+  seedMockFixturesController,
+  updateIpoRegistrarConfigController,
+  verifyAdminConsentController,
+} from '../controllers/allotmentConsentController.js';
+import {
   createApplicationController,
   getAdminApplicationSensitiveController,
   listAdminApplicationsController,
@@ -36,6 +56,18 @@ import {
   requireRole,
 } from '../middleware/authMiddleware.js';
 import { validateRequest } from '../middleware/validate.js';
+import {
+  adminConsentVerifySchema,
+  bulkAdminConsentVerifySchema,
+  listAdminConsentsQuerySchema,
+  listCheckRunsQuerySchema,
+  listImportBatchesQuerySchema,
+  listVerificationRecordsQuerySchema,
+  resolveVerificationRecordSchema,
+  seedMockAllotmentFixturesSchema,
+  triggerCheckSweepSchema,
+  updateIpoRegistrarConfigSchema,
+} from '../validators/allotmentValidator.js';
 import {
   createApplicationSchema,
   listAdminApplicationsQuerySchema,
@@ -167,6 +199,79 @@ export function createAdminRouter(): Router {
     '/audit-logs',
     validateRequest({ query: listAuditLogsQuerySchema }),
     listAuditLogsController,
+  );
+
+  // Allotment Verification Consent & Hybrid Provider Feasibility
+  router.get('/allotment/providers', listAllotmentProvidersController);
+  router.get(
+    '/allotment/ipos/:id/feasibility',
+    validateRequest({ params: idParamsSchema }),
+    getIpoFeasibilityController,
+  );
+  router.patch(
+    '/allotment/ipos/:id/registrar',
+    validateRequest({ params: idParamsSchema, body: updateIpoRegistrarConfigSchema }),
+    updateIpoRegistrarConfigController,
+  );
+  router.get(
+    '/allotment/consents',
+    validateRequest({ query: listAdminConsentsQuerySchema }),
+    listAdminAllotmentConsentsController,
+  );
+  router.patch(
+    '/allotment/consents/bulk-verify',
+    validateRequest({ body: bulkAdminConsentVerifySchema }),
+    bulkVerifyAdminConsentController,
+  );
+  router.patch(
+    '/allotment/consents/:id/verify',
+    validateRequest({ params: idParamsSchema, body: adminConsentVerifySchema }),
+    verifyAdminConsentController,
+  );
+  router.post(
+    '/allotment/mock-fixtures',
+    validateRequest({ body: seedMockAllotmentFixturesSchema }),
+    seedMockFixturesController,
+  );
+  router.post(
+    '/allotment/import',
+    uploadReportMiddleware,
+    importAllotmentReportController,
+  );
+  router.post(
+    '/allotment/batches/:id/apply-exact',
+    validateRequest({ params: idParamsSchema }),
+    applyImportBatchExactMatchesController,
+  );
+  router.get(
+    '/allotment/batches',
+    validateRequest({ query: listImportBatchesQuerySchema }),
+    listImportBatchesController,
+  );
+  router.get(
+    '/allotment/records',
+    validateRequest({ query: listVerificationRecordsQuerySchema }),
+    listVerificationRecordsController,
+  );
+  router.patch(
+    '/allotment/records/:id/resolve',
+    validateRequest({ params: idParamsSchema, body: resolveVerificationRecordSchema }),
+    resolveVerificationRecordController,
+  );
+  router.post(
+    '/allotment/runs',
+    validateRequest({ body: triggerCheckSweepSchema }),
+    triggerAllotmentRunController,
+  );
+  router.get(
+    '/allotment/runs',
+    validateRequest({ query: listCheckRunsQuerySchema }),
+    listAllotmentRunsController,
+  );
+  router.post(
+    '/allotment/applications/:id/check',
+    validateRequest({ params: idParamsSchema }),
+    triggerSingleApplicationCheckController,
   );
 
   return router;

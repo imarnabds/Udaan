@@ -60,7 +60,18 @@ export const listUserApplicationsQuerySchema = paginationQuerySchema.extend({
 
 export const listAuditLogsQuerySchema = paginationQuerySchema.extend({
   entityType: z
-    .enum(['ALL', 'USER', 'IPO', 'IPO_REQUEST', 'APPLICATION', 'AUTH'])
+    .enum([
+      'ALL',
+      'USER',
+      'IPO',
+      'IPO_REQUEST',
+      'APPLICATION',
+      'AUTH',
+      'ALLOTMENT_CONSENT',
+      'ALLOTMENT_PROVIDER',
+      'ALLOTMENT_IMPORT',
+      'ALLOTMENT_CHECK',
+    ])
     .optional()
     .default('ALL'),
   action: z.string().trim().max(80).optional().default(''),

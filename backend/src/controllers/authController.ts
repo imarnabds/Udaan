@@ -1,21 +1,58 @@
 import type { Request, Response } from 'express';
-import { issueCsrfToken, clearCsrfToken } from '../middleware/csrfMiddleware.js';
+import {
+  clearCsrfToken,
+  CSRF_COOKIE_NAME,
+  issueCsrfToken,
+} from '../middleware/csrfMiddleware.js';
 import { User } from '../models/User.js';
 import { recordAuditLog } from '../services/auditService.js';
 import { hashPassword, verifyDummyPassword, verifyPassword } from '../services/passwordService.js';
 import {
   createSession,
+  generateCsrfToken,
   getClearSessionCookieOptions,
   getSessionCookieOptions,
+  hashCsrfToken,
   revokeSessionByToken,
   revokeUserSessions,
+  safeHexTokenEquals,
   SESSION_COOKIE_NAME,
+  updateSessionCsrfToken,
+  verifySessionToken,
 } from '../services/sessionService.js';
 import { toUserDto } from '../utils/dto.js';
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
 import { sendSuccess } from '../utils/response.js';
 
-export function getCsrfTokenController(_req: Request, res: Response): void {
+export async function getCsrfTokenController(req: Request, res: Response): Promise<void> {
+  const rotateRequested = req.query.rotate === 'true';
+  const sessionToken = req.cookies?.[SESSION_COOKIE_NAME];
+  const existingCookieCsrf = req.cookies?.[CSRF_COOKIE_NAME];
+
+  if (typeof sessionToken === 'string' && sessionToken.length > 0) {
+    const verified = await verifySessionToken(sessionToken);
+    if (verified) {
+      if (
+        !rotateRequested &&
+        typeof existingCookieCsrf === 'string' &&
+        existingCookieCsrf.length > 0 &&
+        verified.session.csrfTokenHash &&
+        safeHexTokenEquals(hashCsrfToken(existingCookieCsrf), verified.session.csrfTokenHash)
+      ) {
+        // Re-affirm matching cookie without invalidating concurrent tabs on the same session
+        const csrfToken = issueCsrfToken(res, existingCookieCsrf);
+        sendSuccess(res, { csrfToken });
+        return;
+      }
+
+      const freshToken = generateCsrfToken();
+      await updateSessionCsrfToken(verified.session._id, freshToken);
+      const csrfToken = issueCsrfToken(res, freshToken);
+      sendSuccess(res, { csrfToken });
+      return;
+    }
+  }
+
   const csrfToken = issueCsrfToken(res);
   sendSuccess(res, { csrfToken });
 }
@@ -41,14 +78,14 @@ export async function loginController(req: Request, res: Response): Promise<void
     );
   }
 
-  const { token, expiresAt } = await createSession({
+  const { token, csrfToken, expiresAt } = await createSession({
     user,
     userAgent: req.headers['user-agent'],
     ipAddress: req.ip,
   });
 
   res.cookie(SESSION_COOKIE_NAME, token, getSessionCookieOptions(expiresAt));
-  const csrfToken = issueCsrfToken(res);
+  issueCsrfToken(res, csrfToken);
 
   sendSuccess(res, {
     user: toUserDto(user),
@@ -69,12 +106,28 @@ export async function logoutController(req: Request, res: Response): Promise<voi
   sendSuccess(res, { loggedOut: true });
 }
 
-export function meController(req: Request, res: Response): void {
+export async function meController(req: Request, res: Response): Promise<void> {
   if (!req.auth) {
     throw new UnauthorizedError('Authentication required');
   }
 
-  const csrfToken = issueCsrfToken(res);
+  const existingCookieCsrf = req.cookies?.[CSRF_COOKIE_NAME];
+  let csrfToken: string;
+
+  if (
+    typeof existingCookieCsrf === 'string' &&
+    existingCookieCsrf.length > 0 &&
+    req.auth.session.csrfTokenHash &&
+    safeHexTokenEquals(hashCsrfToken(existingCookieCsrf), req.auth.session.csrfTokenHash)
+  ) {
+    // Keep existing session-bound CSRF token stable so concurrent tabs do not desynchronize
+    csrfToken = existingCookieCsrf;
+  } else {
+    csrfToken = generateCsrfToken();
+    await updateSessionCsrfToken(req.auth.session._id, csrfToken);
+    issueCsrfToken(res, csrfToken);
+  }
+
   sendSuccess(res, {
     user: toUserDto(req.auth.user),
     csrfToken,
@@ -109,6 +162,11 @@ export async function changePasswordController(req: Request, res: Response): Pro
   // Revoke all other active sessions so compromised sessions cannot persist
   await revokeUserSessions(user._id, req.auth.session._id);
 
+  // Rotate CSRF token cleanly for the active session on privilege/password change
+  const nextCsrfToken = generateCsrfToken();
+  await updateSessionCsrfToken(req.auth.session._id, nextCsrfToken);
+  issueCsrfToken(res, nextCsrfToken);
+
   await recordAuditLog({
     adminId: user._id,
     action: 'CHANGE_PASSWORD',
@@ -120,6 +178,7 @@ export async function changePasswordController(req: Request, res: Response): Pro
 
   sendSuccess(res, {
     user: toUserDto(user),
+    csrfToken: nextCsrfToken,
     message: 'Password updated successfully.',
   });
 }

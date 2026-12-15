@@ -2,6 +2,14 @@ import mongoose, { type Document, Schema } from 'mongoose';
 
 export type IpoStatus = 'UPCOMING' | 'OPEN' | 'CLOSED' | 'LISTED';
 export type PublicationStatus = 'DRAFT' | 'PUBLISHED';
+export type RegistrarCode =
+  | 'NONE'
+  | 'MOCK_REGISTRAR'
+  | 'KFINTECH'
+  | 'LINKINTIME'
+  | 'BIGSHARE'
+  | 'CAMEO'
+  | 'SKYLINE';
 
 export interface IIpo extends Document {
   _id: mongoose.Types.ObjectId;
@@ -16,6 +24,9 @@ export interface IIpo extends Document {
   publishedAt: Date | null;
   isActive: boolean;
   description: string;
+  registrarCode: RegistrarCode;
+  registrarReferenceId: string;
+  autoAllotmentCheckEnabled: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -83,6 +94,23 @@ const ipoSchema = new Schema<IIpo>(
       trim: true,
       maxlength: 1000,
       default: '',
+    },
+    registrarCode: {
+      type: String,
+      enum: ['NONE', 'MOCK_REGISTRAR', 'KFINTECH', 'LINKINTIME', 'BIGSHARE', 'CAMEO', 'SKYLINE'],
+      required: true,
+      default: 'NONE',
+    },
+    registrarReferenceId: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+      default: '',
+    },
+    autoAllotmentCheckEnabled: {
+      type: Boolean,
+      required: true,
+      default: false,
     },
   },
   {

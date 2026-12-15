@@ -4,9 +4,14 @@ import mongoose from 'mongoose';
 import request from 'supertest';
 import { connectDatabase, disconnectDatabase } from '../../src/config/database.js';
 import { getEnvConfig } from '../../src/config/env.js';
+import { AllotmentCheckRun } from '../../src/models/AllotmentCheckRun.js';
+import { AllotmentConsent } from '../../src/models/AllotmentConsent.js';
+import { AllotmentImportBatch } from '../../src/models/AllotmentImportBatch.js';
+import { AllotmentVerificationRecord } from '../../src/models/AllotmentVerificationRecord.js';
 import { Application } from '../../src/models/Application.js';
 import { AuditLog } from '../../src/models/AuditLog.js';
 import { Ipo } from '../../src/models/Ipo.js';
+import { IpoRequest } from '../../src/models/IpoRequest.js';
 import { Notification } from '../../src/models/Notification.js';
 import { Session } from '../../src/models/Session.js';
 import { User } from '../../src/models/User.js';
@@ -24,6 +29,9 @@ export function setupTestEnv(): void {
   process.env.ADMIN_NAME = 'Arnab';
   process.env.ADMIN_INITIAL_PASSWORD = 'ArnabInit#2026!';
   process.env.SESSION_TTL_HOURS = '12';
+  process.env.ALLOTMENT_MOCK_PROVIDER_ENABLED = 'true';
+  process.env.ALLOTMENT_EXTERNAL_PROVIDERS_ENABLED = 'false';
+  process.env.ALLOTMENT_SCHEDULER_ENABLED = 'false';
   getEnvConfig(true);
 }
 
@@ -34,9 +42,14 @@ export async function connectTestDb(): Promise<void> {
 
 export async function resetTestDatabase(): Promise<void> {
   await Promise.all([
+    AllotmentCheckRun.deleteMany({}),
+    AllotmentConsent.deleteMany({}),
+    AllotmentImportBatch.deleteMany({}),
+    AllotmentVerificationRecord.deleteMany({}),
     Application.deleteMany({}),
     AuditLog.deleteMany({}),
     Ipo.deleteMany({}),
+    IpoRequest.deleteMany({}),
     Notification.deleteMany({}),
     Session.deleteMany({}),
     User.deleteMany({}),

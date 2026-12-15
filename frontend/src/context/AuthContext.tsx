@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { setUnauthorizedHandler } from '@/services/api';
+import { setCsrfToken, setUnauthorizedHandler } from '@/services/api';
 import {
   changePasswordApi,
   fetchMeApi,
@@ -28,6 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
   const clearAuth = useCallback(() => {
+    setCsrfToken(null);
     setUser(null);
     queryClient.clear();
   }, [queryClient]);
@@ -37,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const data = await fetchMeApi();
       setUser(data.user);
     } catch {
+      setCsrfToken(null);
       setUser(null);
     } finally {
       setIsLoading(false);
@@ -50,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (payload: LoginPayload): Promise<UserDto> => {
+      setCsrfToken(null);
       queryClient.clear();
       const data = await loginApi(payload);
       setUser(data.user);

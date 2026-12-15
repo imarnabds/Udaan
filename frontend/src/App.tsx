@@ -9,6 +9,7 @@ import { AuthProvider } from '@/context/AuthContext';
 import { SocketProvider } from '@/context/SocketContext';
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 import { getPageVariants } from '@/lib/motion';
+import { AdminAllotmentPage } from '@/pages/admin/AdminAllotmentPage';
 import { AdminApplicationsPage } from '@/pages/admin/AdminApplicationsPage';
 import { AdminAuditLogsPage } from '@/pages/admin/AdminAuditLogsPage';
 import { AdminIposPage } from '@/pages/admin/AdminIposPage';
@@ -111,6 +112,7 @@ export function App() {
                     <Route path="/admin/ipos" element={<AdminIposPage />} />
                     <Route path="/admin/requests" element={<AdminRequestsPage />} />
                     <Route path="/admin/applications" element={<AdminApplicationsPage />} />
+                    <Route path="/admin/allotment" element={<AdminAllotmentPage />} />
                     <Route path="/admin/audit-logs" element={<AdminAuditLogsPage />} />
                     <Route path="/admin/settings" element={<SettingsPage />} />
                   </Route>

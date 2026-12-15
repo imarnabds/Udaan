@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Eye, EyeOff, FileText, Search } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Eye, EyeOff, FileText, Search, ShieldCheck, ShieldOff } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/EmptyState';
@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { PaginationControls } from '@/components/PaginationControls';
 import { ApplicationStatusBadge, IpoStatusBadge } from '@/components/StatusBadge';
 import { TableSkeleton } from '@/components/TableSkeleton';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -30,14 +31,18 @@ import {
 } from '@/components/ui/table';
 import { ApiError } from '@/services/api';
 import {
+  bulkUpdateUserIpoConsent,
+  fetchUserAllotmentConsents,
   fetchUserApplications,
   fetchUserApplicationSensitive,
   fetchUserIpos,
+  updateUserApplicationConsent,
 } from '@/services/userApi';
-import type { ApplicationStatus } from '@/types';
+import type { ApplicationStatus, UserAllotmentConsentDto } from '@/types';
 import { formatDateTime, formatIpoPrice } from '@/utils/format';
 
 export function UserMyApplicationsPage() {
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedIpoId, setSelectedIpoId] = useState<string>(
     () => searchParams.get('ipoId') ?? 'ALL',
@@ -66,6 +71,61 @@ export function UserMyApplicationsPage() {
         ipoId: ipoIdParam,
         status: statusFilter,
       }),
+  });
+
+  const consentsQuery = useQuery({
+    queryKey: ['user', 'allotment-consents', { ipoId: ipoIdParam }],
+    queryFn: () =>
+      fetchUserAllotmentConsents({
+        page: 1,
+        limit: 100,
+        ipoId: ipoIdParam,
+      }),
+  });
+
+  const consentByAppId = useMemo(() => {
+    const map = new Map<string, UserAllotmentConsentDto>();
+    for (const row of consentsQuery.data?.items ?? []) {
+      map.set(row.applicationId, row);
+    }
+    return map;
+  }, [consentsQuery.data]);
+
+  const singleConsentMutation = useMutation({
+    mutationFn: ({
+      applicationId,
+      status,
+    }: {
+      applicationId: string;
+      status: 'GRANTED' | 'REVOKED';
+    }) => updateUserApplicationConsent(applicationId, { status }),
+    onSuccess: (_res, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ['user', 'allotment-consents'] });
+      toast.success(
+        vars.status === 'GRANTED'
+          ? 'Automated allotment verification authorized for this applicant.'
+          : 'Automated allotment verification consent revoked for this applicant.',
+      );
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : 'Unable to update consent status');
+    },
+  });
+
+  const bulkIpoConsentMutation = useMutation({
+    mutationFn: ({ ipoId, status }: { ipoId: string; status: 'GRANTED' | 'REVOKED' }) =>
+      bulkUpdateUserIpoConsent(ipoId, { status }),
+    onSuccess: (res, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ['user', 'allotment-consents'] });
+      toast.success(
+        vars.status === 'GRANTED'
+          ? `Authorized automated allotment checking for ${res.updatedCount} applicant(s) under this IPO.`
+          : `Revoked automated allotment checking for ${res.updatedCount} applicant(s) under this IPO.`,
+      );
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : 'Unable to update IPO-wide consent');
+    },
   });
 
   const selectedIpo = useMemo(
@@ -187,13 +247,49 @@ export function UserMyApplicationsPage() {
           </div>
 
           {selectedIpo ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-subtle/45 px-3 py-1.5 text-xs">
-              <span className="font-medium text-foreground">{selectedIpo.companyName}</span>
-              <span className="text-border-strong">&middot;</span>
-              <span className="font-semibold tabular-nums text-gold">
-                {formatIpoPrice(selectedIpo.ipoPrice)}
-              </span>
-              <IpoStatusBadge status={selectedIpo.status} />
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-subtle/45 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-foreground">{selectedIpo.companyName}</span>
+                <span className="text-border-strong">&middot;</span>
+                <span className="font-semibold tabular-nums text-gold">
+                  {formatIpoPrice(selectedIpo.ipoPrice)}
+                </span>
+                <IpoStatusBadge status={selectedIpo.status} />
+              </div>
+              {applicationsQuery.data && applicationsQuery.data.items.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={bulkIpoConsentMutation.isPending}
+                    onClick={() =>
+                      bulkIpoConsentMutation.mutate({
+                        ipoId: selectedIpo.id,
+                        status: 'GRANTED',
+                      })
+                    }
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[var(--status-success)]" />
+                    <span>Authorize Auto-Check</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={bulkIpoConsentMutation.isPending}
+                    onClick={() =>
+                      bulkIpoConsentMutation.mutate({
+                        ipoId: selectedIpo.id,
+                        status: 'REVOKED',
+                      })
+                    }
+                  >
+                    <ShieldOff className="h-3.5 w-3.5 text-[var(--status-danger)]" />
+                    <span>Revoke IPO Consent</span>
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -231,6 +327,7 @@ export function UserMyApplicationsPage() {
                     {selectedIpoId === 'ALL' ? <TableHead>IPO</TableHead> : null}
                     <TableHead>UPI ID</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>Auto-Check Consent</TableHead>
                     <TableHead>Last Updated</TableHead>
                     <TableHead className="text-right">Details</TableHead>
                   </TableRow>
@@ -238,6 +335,10 @@ export function UserMyApplicationsPage() {
                 <TableBody>
                   {applicationsQuery.data.items.map((app) => {
                     const revealed = revealedMap[app.id];
+                    const consent = consentByAppId.get(app.id);
+                    const userGate = consent?.userGate.status ?? 'PENDING';
+                    const adminGate = consent?.adminGate.status ?? 'PENDING';
+                    const dualActive = Boolean(consent?.isDualConsentAuthorized);
                     return (
                       <TableRow key={app.id}>
                         <TableCell className="font-medium text-foreground">
@@ -259,6 +360,36 @@ export function UserMyApplicationsPage() {
                         </TableCell>
                         <TableCell>
                           <ApplicationStatusBadge status={app.status} />
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {dualActive ? (
+                              <Badge variant="success">Dual Consent Active</Badge>
+                            ) : userGate === 'GRANTED' ? (
+                              <Badge variant="warning">
+                                Your Auth: Granted · Admin PAN: {adminGate}
+                              </Badge>
+                            ) : userGate === 'REVOKED' || adminGate === 'REVOKED' ? (
+                              <Badge variant="danger">Consent Revoked</Badge>
+                            ) : (
+                              <Badge variant="default">Pending Authorization</Badge>
+                            )}
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-xs"
+                              disabled={singleConsentMutation.isPending}
+                              onClick={() =>
+                                singleConsentMutation.mutate({
+                                  applicationId: app.id,
+                                  status: userGate === 'GRANTED' ? 'REVOKED' : 'GRANTED',
+                                })
+                              }
+                            >
+                              {userGate === 'GRANTED' ? 'Revoke' : 'Authorize'}
+                            </Button>
+                          </div>
                         </TableCell>
                         <TableCell className="text-xs tabular-nums text-muted-foreground">
                           {formatDateTime(app.updatedAt)}

@@ -25,6 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { fetchAdminAuditLogs } from '@/services/adminApi';
+import type { AuditEntityType } from '@/types';
 import { formatDateTime } from '@/utils/format';
 
 function formatSummaryObject(obj: Record<string, unknown> | null): string {
@@ -35,9 +36,7 @@ function formatSummaryObject(obj: Record<string, unknown> | null): string {
 
 export function AdminAuditLogsPage() {
   const [search, setSearch] = useState('');
-  const [entityType, setEntityType] = useState<
-    'ALL' | 'USER' | 'IPO' | 'IPO_REQUEST' | 'APPLICATION' | 'AUTH'
-  >('ALL');
+  const [entityType, setEntityType] = useState<'ALL' | AuditEntityType>('ALL');
   const [page, setPage] = useState(1);
 
   const { data, isLoading, isError, error, refetch } = useQuery({
@@ -76,12 +75,12 @@ export function AdminAuditLogsPage() {
 
           <Select
             value={entityType}
-            onValueChange={(val: 'ALL' | 'USER' | 'IPO' | 'IPO_REQUEST' | 'APPLICATION' | 'AUTH') => {
+            onValueChange={(val: 'ALL' | AuditEntityType) => {
               setEntityType(val);
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-44" aria-label="Filter by entity type">
+            <SelectTrigger className="w-52" aria-label="Filter by entity type">
               <SelectValue placeholder="All Entities" />
             </SelectTrigger>
             <SelectContent>
@@ -91,6 +90,10 @@ export function AdminAuditLogsPage() {
               <SelectItem value="IPO">IPOs</SelectItem>
               <SelectItem value="USER">Users</SelectItem>
               <SelectItem value="AUTH">Authentication</SelectItem>
+              <SelectItem value="ALLOTMENT_CONSENT">Allotment Consents</SelectItem>
+              <SelectItem value="ALLOTMENT_PROVIDER">Allotment Providers</SelectItem>
+              <SelectItem value="ALLOTMENT_IMPORT">Report Imports</SelectItem>
+              <SelectItem value="ALLOTMENT_CHECK">Allotment Checks</SelectItem>
             </SelectContent>
           </Select>
         </div>

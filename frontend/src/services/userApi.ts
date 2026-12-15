@@ -7,7 +7,9 @@ import type {
   NotificationDto,
   PaginatedResponse,
   PaginationMeta,
+  UserAllotmentConsentDto,
   UserApplicationDto,
+  UserConsentStatus,
   UserDashboardData,
 } from '@/types';
 import { apiRequest, buildQueryString } from './api';
@@ -97,4 +99,42 @@ export function markAllUserNotificationsRead(): Promise<{ modifiedCount: number 
   return apiRequest<{ modifiedCount: number }>('/api/user/notifications/read-all', {
     method: 'PATCH',
   });
+}
+
+export function fetchUserAllotmentConsents(params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  ipoId?: string;
+  userGateStatus?: 'ALL' | UserConsentStatus;
+}): Promise<PaginatedResponse<UserAllotmentConsentDto>> {
+  return apiRequest<PaginatedResponse<UserAllotmentConsentDto>>(
+    `/api/user/allotment-consents${buildQueryString(params)}`,
+  );
+}
+
+export function updateUserApplicationConsent(
+  applicationId: string,
+  payload: { status: 'GRANTED' | 'REVOKED'; note?: string },
+): Promise<{ consent: UserAllotmentConsentDto }> {
+  return apiRequest<{ consent: UserAllotmentConsentDto }>(
+    `/api/user/allotment-consents/application/${applicationId}`,
+    {
+      method: 'PATCH',
+      body: payload,
+    },
+  );
+}
+
+export function bulkUpdateUserIpoConsent(
+  ipoId: string,
+  payload: { status: 'GRANTED' | 'REVOKED'; note?: string },
+): Promise<{ updatedCount: number; consents: UserAllotmentConsentDto[] }> {
+  return apiRequest<{ updatedCount: number; consents: UserAllotmentConsentDto[] }>(
+    `/api/user/allotment-consents/ipo/${ipoId}`,
+    {
+      method: 'PATCH',
+      body: payload,
+    },
+  );
 }

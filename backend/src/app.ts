@@ -6,7 +6,7 @@ import { getDatabaseStatus } from './config/database.js';
 import { getEnvConfig, isCrossSiteProduction } from './config/env.js';
 import { verifyCsrf } from './middleware/csrfMiddleware.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
-import { createApiRateLimiter } from './middleware/rateLimiters.js';
+import { createApiRateLimiter, createHealthRateLimiter } from './middleware/rateLimiters.js';
 import { createAdminRouter } from './routes/adminRoutes.js';
 import { createAuthRouter } from './routes/authRoutes.js';
 import { createUserRouter } from './routes/userRoutes.js';
@@ -14,6 +14,7 @@ import { createUserRouter } from './routes/userRoutes.js';
 export interface CreateAppOptions {
   loginRateLimitMax?: number;
   apiRateLimitMax?: number;
+  healthRateLimitMax?: number;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -45,24 +46,31 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }),
   );
 
+  app.get(
+    '/api/health',
+    createHealthRateLimiter(options.healthRateLimitMax ?? 120),
+    (_req, res) => {
+      const dbStatus = getDatabaseStatus();
+      const statusCode = dbStatus.connected ? 200 : 503;
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(statusCode).json({
+        success: dbStatus.connected,
+        data: {
+          status: dbStatus.connected ? 'ok' : 'degraded',
+          service: 'udaan-api',
+          database: {
+            connected: dbStatus.connected,
+          },
+          timestamp: new Date().toISOString(),
+        },
+      });
+    },
+  );
+
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
   app.use(createApiRateLimiter(options.apiRateLimitMax ?? 600));
-
-  app.get('/api/health', (_req, res) => {
-    const dbStatus = getDatabaseStatus();
-    const statusCode = dbStatus.connected ? 200 : 503;
-
-    res.status(statusCode).json({
-      success: dbStatus.connected,
-      data: {
-        status: dbStatus.connected ? 'ok' : 'degraded',
-        service: 'ipo-management-portal-api',
-        database: dbStatus,
-        timestamp: new Date().toISOString(),
-      },
-    });
-  });
 
   app.use(verifyCsrf);
 

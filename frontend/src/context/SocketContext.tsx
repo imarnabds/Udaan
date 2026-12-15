@@ -93,6 +93,20 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       invalidateUserState();
     });
 
+    socket.on('allotment:consent:updated', () => {
+      if (user.role === 'ADMIN') {
+        invalidateAdminState();
+      } else {
+        invalidateUserState();
+      }
+    });
+
+    socket.on('allotment:run:updated', () => {
+      if (user.role === 'ADMIN') {
+        invalidateAdminState();
+      }
+    });
+
     socket.on('notification:new', (notification: NotificationDto) => {
       if (user.role === 'ADMIN') {
         invalidateAdminState();

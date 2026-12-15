@@ -8,7 +8,10 @@ export type NotificationType =
   | 'IPO_PUBLISHED'
   | 'IPO_REQUEST_CREATED'
   | 'IPO_REQUEST_APPROVED'
-  | 'IPO_REQUEST_REJECTED';
+  | 'IPO_REQUEST_REJECTED'
+  | 'ALLOTMENT_CONSENT_UPDATED'
+  | 'ALLOTMENT_RESULT_VERIFIED'
+  | 'ALLOTMENT_CHECK_REVIEW_REQUIRED';
 
 export interface INotification extends Document {
   _id: mongoose.Types.ObjectId;
@@ -55,6 +58,9 @@ const notificationSchema = new Schema<INotification>(
         'IPO_REQUEST_CREATED',
         'IPO_REQUEST_APPROVED',
         'IPO_REQUEST_REJECTED',
+        'ALLOTMENT_CONSENT_UPDATED',
+        'ALLOTMENT_RESULT_VERIFIED',
+        'ALLOTMENT_CHECK_REVIEW_REQUIRED',
       ],
       required: true,
     },

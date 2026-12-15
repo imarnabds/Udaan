@@ -17,13 +17,32 @@ export function hashSessionToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+export function hashCsrfToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function generateCsrfToken(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+export function safeHexTokenEquals(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) {
+    return false;
+  }
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export async function createSession(params: {
   user: IUser;
   userAgent?: string;
   ipAddress?: string;
-}): Promise<{ token: string; expiresAt: Date; session: ISession }> {
+}): Promise<{ token: string; csrfToken: string; expiresAt: Date; session: ISession }> {
   const config = getEnvConfig();
   const jti = crypto.randomBytes(24).toString('hex');
+  const csrfToken = generateCsrfToken();
+  const csrfTokenHash = hashCsrfToken(csrfToken);
   const ttlMs = config.sessionTtlHours * 60 * 60 * 1000;
   const expiresAt = new Date(Date.now() + ttlMs);
 
@@ -43,12 +62,23 @@ export async function createSession(params: {
   const session = await Session.create({
     userId: params.user._id,
     tokenHash,
+    csrfTokenHash,
     expiresAt,
     userAgent: (params.userAgent ?? '').slice(0, 300),
     ipAddress: (params.ipAddress ?? '').slice(0, 100),
   });
 
-  return { token, expiresAt, session };
+  return { token, csrfToken, expiresAt, session };
+}
+
+export async function updateSessionCsrfToken(
+  sessionId: mongoose.Types.ObjectId | string,
+  csrfToken: string,
+): Promise<void> {
+  await Session.updateOne(
+    { _id: sessionId },
+    { $set: { csrfTokenHash: hashCsrfToken(csrfToken) } },
+  );
 }
 
 export async function verifySessionToken(

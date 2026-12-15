@@ -22,6 +22,7 @@ import {
   LayoutDashboard,
   LogOut,
   Settings,
+  ShieldCheck,
   User as UserIcon,
   Users,
 } from 'lucide-react';
@@ -63,6 +64,7 @@ const ADMIN_NAV: NavItem[] = [
   { label: 'IPO Management', to: '/admin/ipos', icon: Briefcase },
   { label: 'IPO Requests', to: '/admin/requests', icon: Inbox },
   { label: 'Applicant Management', to: '/admin/applications', icon: FileText },
+  { label: 'Allotment Verification', to: '/admin/allotment', icon: ShieldCheck },
   { label: 'Activity Logs', to: '/admin/audit-logs', icon: History },
   { label: 'Settings', to: '/admin/settings', icon: Settings },
 ];

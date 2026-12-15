@@ -4,9 +4,11 @@ import { Server as SocketIOServer, type Socket } from 'socket.io';
 import { getEnvConfig } from '../config/env.js';
 import { SESSION_COOKIE_NAME, verifySessionToken } from '../services/sessionService.js';
 import type {
+  AdminAllotmentConsentDto,
   IpoDto,
   IpoRequestDto,
   NotificationDto,
+  UserAllotmentConsentDto,
   UserApplicationDto,
 } from '../utils/dto.js';
 
@@ -171,6 +173,33 @@ export function emitNotificationNew(userId: string, notification: NotificationDt
 
 export function emitAdminNotificationNew(adminId: string, notification: NotificationDto): void {
   ioInstance?.to(getAdminRoom(adminId)).emit('notification:new', notification);
+}
+
+export function emitAllAdminsNotificationNew(notification: NotificationDto): void {
+  ioInstance?.to(ADMINS_ROOM).emit('notification:new', notification);
+}
+
+export function emitAllotmentConsentUpdated(
+  userId: string,
+  consent: UserAllotmentConsentDto,
+): void {
+  const safeCopy = { ...consent } as UserAllotmentConsentDto & Record<string, unknown>;
+  delete safeCopy.pan;
+  delete safeCopy.panMasked;
+  delete safeCopy.panEncrypted;
+  ioInstance?.to(getUserRoom(userId)).emit('allotment:consent:updated', safeCopy);
+}
+
+export function emitAdminAllotmentConsentUpdated(consent: AdminAllotmentConsentDto): void {
+  ioInstance?.to(ADMINS_ROOM).emit('allotment:consent:updated', consent);
+}
+
+export function emitAllotmentRunUpdated(payload: {
+  ipoId: string;
+  trigger: string;
+  status: string;
+}): void {
+  ioInstance?.to(ADMINS_ROOM).emit('allotment:run:updated', payload);
 }
 
 export async function disconnectUserSockets(userId: string): Promise<void> {

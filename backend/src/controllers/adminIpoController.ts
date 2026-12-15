@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import type mongoose from 'mongoose';
 import { Application } from '../models/Application.js';
-import { Ipo, type IpoStatus, type PublicationStatus } from '../models/Ipo.js';
+import { Ipo, type IpoStatus, type PublicationStatus, type RegistrarCode } from '../models/Ipo.js';
 import { IpoRequest } from '../models/IpoRequest.js';
 import { User } from '../models/User.js';
 import { recordAuditLog } from '../services/auditService.js';
@@ -132,6 +132,9 @@ export async function createIpoController(req: Request, res: Response): Promise<
     status: IpoStatus;
     publicationStatus: PublicationStatus;
     description: string;
+    registrarCode?: RegistrarCode;
+    registrarReferenceId?: string;
+    autoAllotmentCheckEnabled?: boolean;
     isActive: boolean;
   };
 
@@ -148,6 +151,9 @@ export async function createIpoController(req: Request, res: Response): Promise<
     publicationStatus: payload.publicationStatus,
     publishedAt,
     description: payload.description,
+    registrarCode: payload.registrarCode ?? 'NONE',
+    registrarReferenceId: payload.registrarReferenceId ?? '',
+    autoAllotmentCheckEnabled: Boolean(payload.autoAllotmentCheckEnabled),
     isActive: payload.isActive,
   });
 
@@ -163,6 +169,8 @@ export async function createIpoController(req: Request, res: Response): Promise<
       ipoPrice: created.ipoPrice,
       status: created.status,
       publicationStatus: created.publicationStatus,
+      registrarCode: created.registrarCode,
+      autoAllotmentCheckEnabled: created.autoAllotmentCheckEnabled,
       isActive: created.isActive,
       openDate: created.openDate.toISOString(),
       closeDate: created.closeDate.toISOString(),
@@ -190,6 +198,9 @@ export async function updateIpoController(req: Request, res: Response): Promise<
     status?: IpoStatus;
     publicationStatus?: PublicationStatus;
     description?: string;
+    registrarCode?: RegistrarCode;
+    registrarReferenceId?: string;
+    autoAllotmentCheckEnabled?: boolean;
     isActive?: boolean;
   };
 
@@ -219,6 +230,9 @@ export async function updateIpoController(req: Request, res: Response): Promise<
     ipoPrice: ipo.ipoPrice ?? null,
     status: ipo.status,
     publicationStatus: prevPublication,
+    registrarCode: ipo.registrarCode ?? 'NONE',
+    registrarReferenceId: ipo.registrarReferenceId ?? '',
+    autoAllotmentCheckEnabled: Boolean(ipo.autoAllotmentCheckEnabled),
     isActive: ipo.isActive,
     openDate: ipo.openDate.toISOString(),
     closeDate: ipo.closeDate.toISOString(),
@@ -239,6 +253,13 @@ export async function updateIpoController(req: Request, res: Response): Promise<
     }
   }
   if (payload.description !== undefined) ipo.description = payload.description;
+  if (payload.registrarCode !== undefined) ipo.registrarCode = payload.registrarCode;
+  if (payload.registrarReferenceId !== undefined) {
+    ipo.registrarReferenceId = payload.registrarReferenceId;
+  }
+  if (payload.autoAllotmentCheckEnabled !== undefined) {
+    ipo.autoAllotmentCheckEnabled = payload.autoAllotmentCheckEnabled;
+  }
   if (payload.isActive !== undefined) ipo.isActive = payload.isActive;
 
   await ipo.save();
@@ -264,6 +285,9 @@ export async function updateIpoController(req: Request, res: Response): Promise<
       ipoPrice: ipo.ipoPrice ?? null,
       status: ipo.status,
       publicationStatus: ipo.publicationStatus,
+      registrarCode: ipo.registrarCode,
+      registrarReferenceId: ipo.registrarReferenceId,
+      autoAllotmentCheckEnabled: ipo.autoAllotmentCheckEnabled,
       isActive: ipo.isActive,
       openDate: ipo.openDate.toISOString(),
       closeDate: ipo.closeDate.toISOString(),

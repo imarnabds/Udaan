@@ -394,6 +394,7 @@ test.describe('Udaan Investor Workspace End-to-End Flows', () => {
       { label: 'IPO Management', heading: 'IPO Management' },
       { label: 'IPO Requests', heading: 'IPO Requests' },
       { label: 'Applicant Management', heading: 'Applicant Management' },
+      { label: 'Allotment Verification', heading: 'Allotment Verification' },
       { label: 'Activity Logs', heading: 'Activity & Audit Logs' },
       { label: 'Settings', heading: 'Account Settings' },
     ];
@@ -568,6 +569,242 @@ test.describe('Udaan Investor Workspace End-to-End Flows', () => {
       .click();
     await expect(userPage.getByRole('heading', { name: 'Available IPOs' })).toBeVisible();
     await expect(userPage.getByTestId('mobile-drawer-panel')).toHaveCount(0);
+
+    await userContext.close();
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('automated allotment dual-gate consent, provider feasibility, CSV import, mock verification sweep, and user Socket.IO update without PAN leaks', async ({
+    browser,
+  }) => {
+    const consoleErrors: string[] = [];
+    const userNetworkPayloads: string[] = [];
+
+    const adminContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const adminPage = await adminContext.newPage();
+    attachConsoleGuards(adminPage, consoleErrors);
+    await loginThroughUi(adminPage, 'arnab', NEW_ADMIN_PASSWORD);
+    await expect(adminPage).toHaveURL(/\/admin$/);
+
+    const userContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const userPage = await userContext.newPage();
+    attachConsoleGuards(userPage, consoleErrors);
+    userPage.on('response', async (res) => {
+      if (res.url().includes('/api/user/')) {
+        try {
+          userNetworkPayloads.push(await res.text());
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+    await loginThroughUi(userPage, 'ashutosh', USER_PASSWORD);
+    await expect(userPage).toHaveURL(/\/dashboard$/);
+
+    // 1. Admin creates and publishes Mock Auto IPO as Open -> Ashutosh requests -> Admin approves
+    await navigateViaSidebar(adminPage, 'IPO Management');
+    await adminPage.getByRole('button', { name: 'Create IPO' }).first().click();
+    await adminPage.getByLabel('IPO Name').fill('Mock Auto IPO');
+    await adminPage.getByLabel('Company Name').fill('Mock Systems Ltd');
+    await adminPage.getByLabel('IPO Price').fill('550');
+    await adminPage.getByLabel('Opening Date').fill('2026-12-10');
+    await adminPage.getByLabel('Closing Date').fill('2026-12-12');
+    await adminPage.getByRole('dialog').getByLabel('IPO Status').click();
+    await adminPage.getByRole('option', { name: 'Open' }).click();
+    await adminPage.getByRole('dialog').getByLabel('Publication Status').click();
+    await adminPage.getByRole('option', { name: 'Published' }).click();
+    await adminPage.getByRole('dialog').getByRole('button', { name: 'Create IPO' }).click();
+    await expect(adminPage.getByRole('cell', { name: 'Mock Auto IPO' })).toBeVisible();
+
+    await navigateViaSidebar(userPage, 'Available IPOs');
+    const mockRow = userPage.getByRole('row', { name: /Mock Auto IPO/i });
+    await mockRow.getByRole('button', { name: 'Request to Apply' }).click();
+    await userPage.getByRole('button', { name: 'Confirm Request' }).click();
+
+    await navigateViaSidebar(adminPage, 'IPO Requests');
+    const pendingMockReqRow = adminPage.getByRole('row', { name: /Mock Auto IPO/i });
+    await pendingMockReqRow.getByRole('button', { name: 'Review' }).click();
+    await adminPage.getByRole('dialog').getByRole('button', { name: 'Approve Request' }).click();
+    await expect(pendingMockReqRow.getByText('APPROVED')).toBeVisible();
+
+    // 2. Admin adds two synthetic Applied applicants for Ashutosh under Mock Auto IPO
+    await navigateViaSidebar(adminPage, 'Applicant Management');
+    await adminPage.getByRole('combobox', { name: 'Step 1 Select User' }).click();
+    await adminPage
+      .locator('[data-radix-popper-content-wrapper]')
+      .getByRole('button', { name: /Ashutosh/i })
+      .click();
+    await adminPage.getByRole('combobox', { name: 'Step 2 Select IPO' }).click();
+    await adminPage
+      .locator('[data-radix-popper-content-wrapper]')
+      .getByRole('button', { name: /Mock Auto IPO/i })
+      .click();
+
+    for (const applicant of [
+      { name: 'Synthetic Alpha', upi: 'alpha@okaxis', pan: 'MOCKA7777A' },
+      { name: 'Synthetic Pending', upi: 'pend@okaxis', pan: 'MOCKP8888B' },
+    ]) {
+      await adminPage.getByRole('button', { name: 'Add Applicant' }).first().click();
+      const dialog = adminPage.getByRole('dialog');
+      await dialog.getByLabel('Applicant Full Name').fill(applicant.name);
+      await dialog.getByLabel('UPI ID').fill(applicant.upi);
+      await dialog.getByLabel('PAN Number').fill(applicant.pan);
+      await dialog.getByLabel('Application Status').click();
+      await adminPage.getByRole('option', { name: 'Applied', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Save Applicant' }).click();
+      await expect(
+        adminPage.locator('tbody').getByRole('cell', { name: applicant.name, exact: true }),
+      ).toBeVisible();
+    }
+
+    // 3. Close Mock Auto IPO so allotment verification becomes eligible
+    await navigateViaSidebar(adminPage, 'IPO Management');
+    const ipoRow = adminPage.getByRole('row', { name: /Mock Auto IPO/i });
+    await ipoRow.getByRole('button', { name: 'Edit' }).click();
+    await adminPage.getByRole('dialog').getByLabel('IPO Status').click();
+    await adminPage.getByRole('option', { name: 'Closed' }).click();
+    await adminPage.getByRole('dialog').getByRole('button', { name: 'Save Changes' }).click();
+    await expect(ipoRow.getByText('Closed')).toBeVisible();
+
+    // 4. Open Allotment Verification: check KFintech feasibility blocker first, then switch to Mock Registrar
+    await navigateViaSidebar(adminPage, 'Allotment Verification');
+    await expect(adminPage.getByRole('heading', { name: 'Allotment Verification' })).toBeVisible();
+    await adminPage.getByLabel('Workspace IPO Scope').click();
+    await adminPage.getByRole('option', { name: /Mock Auto IPO/i }).click();
+
+    await adminPage.getByLabel('Registrar Provider').click();
+    await adminPage.getByRole('option', { name: 'KFin Technologies (KFintech)' }).click();
+    await adminPage.getByRole('checkbox').check();
+    await adminPage.getByRole('button', { name: 'Save Provider Config' }).click();
+    await expect(adminPage.getByText('CAPTCHA_PROTECTED_PORTAL:')).toBeVisible();
+    await expect(adminPage.getByText('EXTERNAL_API_NOT_AUTHORIZED:')).toBeVisible();
+
+    await adminPage.getByLabel('Registrar Provider').click();
+    await adminPage.getByRole('option', { name: /Udaan Local Mock Registrar/i }).click();
+    await adminPage.getByRole('button', { name: 'Save Provider Config' }).click();
+    await expect(adminPage.getByText('Automated Check Ready')).toBeVisible();
+
+    // 5. Dual-Gate Consent: Ashutosh authorizes Gate 1 for Synthetic Alpha on My Applications
+    await navigateViaSidebar(userPage, 'My Applications');
+    await userPage.getByLabel('Select IPO').click();
+    await userPage.getByRole('option', { name: /Mock Auto IPO/i }).click();
+    const alphaUserRow = userPage.getByRole('row', { name: /Synthetic Alpha/i });
+    await alphaUserRow.getByRole('button', { name: 'Authorize' }).click();
+    await expect(alphaUserRow.getByText(/Your Auth: Granted/i)).toBeVisible();
+
+    // Admin verifies Gate 2 for Synthetic Alpha on Dual-Gate Consents tab
+    await adminPage.getByRole('button', { name: 'Dual-Gate Consents' }).click();
+    const alphaAdminRow = adminPage.getByRole('row', { name: /Synthetic Alpha/i });
+    await alphaAdminRow.getByRole('button', { name: 'Verify' }).click();
+    await adminPage.getByLabel('Proof / Document Reference').fill('Signed-Auth-Alpha-E2E');
+    await adminPage.getByRole('button', { name: 'Confirm Verification' }).click();
+    await expect(alphaAdminRow.getByText('Ready')).toBeVisible();
+
+    // 6. Admin runs guarded provider sweep -> Synthetic Alpha auto-updates to Allotted; Synthetic Pending stays Applied
+    await adminPage.getByRole('button', { name: 'Registrar & Feasibility' }).click();
+    await adminPage.getByRole('button', { name: 'Run Provider Check Now' }).click();
+    await expect(alphaUserRow.getByText('Allotted')).toBeVisible();
+    await expect(alphaUserRow.getByText('Dual Consent Active')).toBeVisible();
+
+    const pendingUserRow = userPage.getByRole('row', { name: /Synthetic Pending/i });
+    await expect(pendingUserRow.getByText('Applied')).toBeVisible();
+
+    // 7. Admin imports official CSV report to resolve Synthetic Pending to Not Allotted
+    await adminPage.getByRole('button', { name: 'Official CSV/XLSX Import' }).click();
+    await adminPage.getByLabel('Processing Mode').click();
+    await adminPage.getByRole('option', { name: 'Auto-Apply Exact PAN Matches' }).click();
+    const csvPayload = [
+      'PAN Number,Applicant Name,Allotment Status,Allotted Shares',
+      'MOCKP8888B,Synthetic Pending,Not Allotted,0',
+    ].join('\n');
+    await adminPage.locator('#allotment-report-file').setInputFiles({
+      name: 'mock_auto_official.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csvPayload, 'utf8'),
+    });
+    await adminPage.getByRole('button', { name: 'Upload & Match Report' }).click();
+    await expect(pendingUserRow.getByText('Not Allotted')).toBeVisible();
+
+    // 8. Verify strict PAN exclusion across all user DOM and user network traffic
+    const userDomText = await userPage.locator('body').innerText();
+    const allUserNetworkText = userNetworkPayloads.join('\n');
+    for (const secretPan of ['MOCKA7777A', 'MOCKP8888B', 'MOCKA****A', 'MOCKP****B']) {
+      expect(userDomText).not.toContain(secretPan);
+      expect(allUserNetworkText).not.toContain(secretPan);
+    }
+
+    await adminContext.close();
+    await userContext.close();
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('new user mandatory first-login password creation survives reload, CSRF rotation recovery, and subsequent login with new password', async ({
+    browser,
+  }) => {
+    const consoleErrors: string[] = [];
+    const TEMP_PASS = 'RaushanInit#2026!';
+    const NEXT_PASS = 'RaushanUpdated#2026!';
+
+    // 1. Admin resets Raushan requiring password change on next login
+    const adminContext = await browser.newContext();
+    const adminPage = await adminContext.newPage();
+    attachConsoleGuards(adminPage, consoleErrors);
+    await loginThroughUi(adminPage, 'arnab', NEW_ADMIN_PASSWORD);
+    await expect(adminPage).toHaveURL(/\/admin$/);
+
+    await navigateViaSidebar(adminPage, 'User Management');
+    const raushanRow = adminPage.getByRole('row', { name: /@raushan/i });
+    await raushanRow.getByRole('button', { name: 'Reset', exact: true }).click();
+    const resetDialog = adminPage.getByRole('dialog');
+    await resetDialog.getByLabel('New Password').fill(TEMP_PASS);
+    await resetDialog.getByLabel('Require password change on next login').check();
+    await resetDialog.getByRole('button', { name: 'Reset Password' }).click();
+    await expect(resetDialog).toHaveCount(0);
+    await adminContext.close();
+
+    // 2. Raushan logs in with initial password -> forced to /change-password -> reloads page -> updates password -> accesses dashboard
+    const userContext = await browser.newContext();
+    const userPage = await userContext.newPage();
+    attachConsoleGuards(userPage, consoleErrors);
+    await loginThroughUi(userPage, 'raushan', TEMP_PASS);
+    await expect(userPage).toHaveURL(/\/change-password$/);
+
+    // Reload /change-password to confirm GET /api/auth/me initializes session + CSRF cleanly before POST
+    await userPage.reload();
+    await expect(userPage.getByText('Password Update Required')).toBeVisible();
+
+    await userPage.getByLabel('Current Password').fill(TEMP_PASS);
+    await userPage.getByLabel('New Password', { exact: true }).fill(NEXT_PASS);
+    await userPage.getByLabel('Confirm New Password').fill(NEXT_PASS);
+    await userPage.getByRole('button', { name: 'Update Password' }).click();
+    await expect(userPage).toHaveURL(/\/dashboard$/);
+
+    // Simulate cross-tab CSRF rotation via fetch GET /api/auth/csrf-token?rotate=true, then verify CSRF-protected logout & re-login succeed cleanly
+    await userPage.evaluate(async () => {
+      await fetch('/api/auth/csrf-token?rotate=true', { credentials: 'include' });
+    });
+    await navigateViaSidebar(userPage, 'Notifications');
+    await expect(userPage.getByRole('heading', { name: 'Notifications' })).toBeVisible();
+
+    // Logout (CSRF-protected POST /api/auth/logout) and log back in with newly created password (old password rejected)
+    const sidebar = userPage.locator('aside[aria-label="Sidebar Container"]');
+    if ((await sidebar.getAttribute('data-expanded')) !== 'true') {
+      await userPage.getByTestId('udaan-sidebar-toggle').click();
+      await expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    }
+    const logoutResponsePromise = userPage.waitForResponse(
+      (res) => res.url().includes('/api/auth/logout') && res.request().method() === 'POST',
+    );
+    await sidebar.getByRole('button', { name: 'Logout', exact: true }).click();
+    const logoutResponse = await logoutResponsePromise;
+    expect(logoutResponse.status()).toBe(200);
+    await expect(userPage).toHaveURL(/\/login$/);
+
+    await loginThroughUi(userPage, 'raushan', TEMP_PASS);
+    await expect(userPage.getByRole('alert')).toContainText('Invalid username or password');
+
+    await loginThroughUi(userPage, 'raushan', NEXT_PASS);
+    await expect(userPage).toHaveURL(/\/dashboard$/);
 
     await userContext.close();
     expect(consoleErrors).toEqual([]);

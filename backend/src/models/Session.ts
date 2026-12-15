@@ -4,6 +4,7 @@ export interface ISession extends Document {
   _id: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId;
   tokenHash: string;
+  csrfTokenHash: string;
   expiresAt: Date;
   userAgent?: string;
   ipAddress?: string;
@@ -22,6 +23,10 @@ const sessionSchema = new Schema<ISession>(
       type: String,
       required: true,
       unique: true,
+    },
+    csrfTokenHash: {
+      type: String,
+      default: '',
     },
     expiresAt: {
       type: Date,

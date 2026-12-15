@@ -262,4 +262,154 @@ describe('Authentication & Session Security', () => {
       setupTestEnv();
     }
   });
+
+  it('validates complete first-login password change, session-bound CSRF rotation, multi-tab continuity, and cross-user isolation', async () => {
+    const app = createApp();
+    const supertest = (await import('supertest')).default;
+    const { Application } = await import('../src/models/Application.js');
+    const { Ipo } = await import('../src/models/Ipo.js');
+    const { encryptSensitiveField } = await import('../src/services/encryptionService.js');
+
+    const initHash = await hashPassword('UserInit#2026!');
+    const otherHash = await hashPassword('OtherStrong#2026!');
+
+    const [ashutosh, abhay] = await User.create([
+      {
+        name: 'Ashutosh',
+        username: 'ashutosh',
+        passwordHash: initHash,
+        role: 'USER',
+        isActive: true,
+        mustChangePassword: true,
+      },
+      {
+        name: 'Abhay',
+        username: 'abhay',
+        passwordHash: otherHash,
+        role: 'USER',
+        isActive: true,
+        mustChangePassword: false,
+      },
+    ]);
+
+    const ipo = await Ipo.create({
+      companyName: 'Test Tech Ltd',
+      ipoName: 'Test Tech IPO',
+      ipoPrice: 300,
+      openDate: new Date('2026-12-01'),
+      closeDate: new Date('2026-12-03'),
+      status: 'OPEN',
+      publicationStatus: 'PUBLISHED',
+      isActive: true,
+    });
+
+    const abhayApp = await Application.create({
+      userId: abhay._id,
+      ipoId: ipo._id,
+      applicantName: 'Abhay Only Applicant',
+      panEncrypted: encryptSensitiveField('ABCDE1234F'),
+      upiEncrypted: encryptSensitiveField('abhay.app@okaxis'),
+      status: 'APPLIED',
+      createdBy: abhay._id,
+      updatedBy: abhay._id,
+    });
+
+    // 1. New user logs in with initial password -> forced to change password
+    const agent = supertest.agent(app);
+    const loginRes = await agent
+      .post('/api/auth/login')
+      .send({ username: 'ashutosh', password: 'UserInit#2026!' })
+      .expect(200);
+
+    const token1 = loginRes.body.data.csrfToken as string;
+    expect(token1).toBeTruthy();
+    expect(loginRes.body.data.user.mustChangePassword).toBe(true);
+
+    // 2. Concurrent /api/auth/me keeps existing session-bound CSRF token stable (does NOT break active tabs)
+    const meBeforeRes = await agent.get('/api/auth/me').expect(200);
+    expect(meBeforeRes.body.data.csrfToken).toBe(token1);
+
+    // 3. Invalid CSRF token (header mismatch) & Referer origin mismatch rejected cleanly
+    const badCsrfRes = await agent
+      .post('/api/auth/change-password')
+      .set('X-CSRF-Token', 'invalid-csrf-token-value-1234')
+      .send({
+        currentPassword: 'UserInit#2026!',
+        newPassword: 'AshutoshNew#2026!',
+        confirmPassword: 'AshutoshNew#2026!',
+      });
+    expect(badCsrfRes.status).toBe(403);
+    expect(badCsrfRes.body.error.code).toBe('CSRF_INVALID');
+
+    const badRefererRes = await agent
+      .post('/api/auth/change-password')
+      .set('Referer', 'https://evil.example/phish')
+      .set('X-CSRF-Token', token1)
+      .send({
+        currentPassword: 'UserInit#2026!',
+        newPassword: 'AshutoshNew#2026!',
+        confirmPassword: 'AshutoshNew#2026!',
+      });
+    expect(badRefererRes.status).toBe(403);
+    expect(badRefererRes.body.error.code).toBe('CSRF_ORIGIN_INVALID');
+
+    // 4. First-login password creation with valid CSRF succeeds, rotates CSRF token, and keeps session active
+    const changeRes = await agent
+      .post('/api/auth/change-password')
+      .set('X-CSRF-Token', token1)
+      .send({
+        currentPassword: 'UserInit#2026!',
+        newPassword: 'AshutoshNew#2026!',
+        confirmPassword: 'AshutoshNew#2026!',
+      })
+      .expect(200);
+
+    const token2 = changeRes.body.data.csrfToken as string;
+    expect(changeRes.body.data.user.mustChangePassword).toBe(false);
+    expect(token2).toBeTruthy();
+    expect(token2).not.toBe(token1);
+
+    // Session continuity preserved immediately on dashboard
+    await agent.get('/api/user/dashboard').expect(200);
+
+    // 5. Explicit CSRF token rotation binds server-side Session.csrfTokenHash and rejects pre-rotation token
+    const rotateRes = await agent.get('/api/auth/csrf-token?rotate=true').expect(200);
+    const token3 = rotateRes.body.data.csrfToken as string;
+    expect(token3).toBeTruthy();
+    expect(token3).not.toBe(token2);
+
+    // Replaying pre-rotation cookie + pre-rotation header fails server-side Session.csrfTokenHash binding check
+    const rawSessionCookie = (loginRes.headers['set-cookie'] as unknown as string[])
+      .find((c) => c.startsWith('ipo_session='))!
+      .split(';')[0]!;
+    const stalePairRes = await supertest(app)
+      .post('/api/user/requests')
+      .set('Cookie', `${rawSessionCookie}; XSRF-TOKEN=${token2}`)
+      .set('X-CSRF-Token', token2)
+      .send({ ipoId: ipo._id.toString() });
+    expect(stalePairRes.status).toBe(403);
+    expect(stalePairRes.body.error.code).toBe('CSRF_INVALID');
+
+    // Valid rotated token succeeds
+    await agent
+      .post('/api/user/requests')
+      .set('X-CSRF-Token', token3)
+      .send({ ipoId: ipo._id.toString() })
+      .expect(201);
+
+    // 6. Cross-user access denied (Ashutosh cannot read or access Abhay's application)
+    await agent.get(`/api/user/applications/${abhayApp._id.toString()}`).expect(404);
+    expect(ashutosh._id).not.toEqual(abhay._id);
+
+    // 7. Logout + old password rejected + newly created password succeeds
+    await agent.post('/api/auth/logout').set('X-CSRF-Token', token3).send({}).expect(200);
+    await supertest(app)
+      .post('/api/auth/login')
+      .send({ username: 'ashutosh', password: 'UserInit#2026!' })
+      .expect(401);
+
+    const reLogin = await loginAs(app, 'ashutosh', 'AshutoshNew#2026!');
+    expect(reLogin.user.mustChangePassword).toBe(false);
+    expect(reLogin.csrfToken).not.toBe(token3);
+  });
 });

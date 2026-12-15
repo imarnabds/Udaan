@@ -1,16 +1,31 @@
 import type {
+  AdminAllotmentConsentDto,
   AdminApplicationDto,
+  AdminConsentStatus,
   AdminDashboardData,
+  AllotmentCheckRunDto,
+  AllotmentImportBatchDto,
+  AllotmentSchedulerStatusDto,
+  AllotmentVerificationRecordDto,
   ApplicationStatus,
+  AuditEntityType,
   AuditLogDto,
+  ConsentProofSource,
+  IpoConsentReadinessDto,
   IpoDto,
   IpoRequestDto,
   IpoRequestStatus,
   IpoStatus,
   PaginatedResponse,
+  PaginationMeta,
+  ProviderFeasibilityReportDto,
   PublicationStatus,
+  RegistrarCode,
+  RegistrarDescriptorDto,
+  UserConsentStatus,
   UserDto,
   UserSummaryData,
+  VerificationReviewState,
 } from '@/types';
 import { apiRequest, buildQueryString } from './api';
 
@@ -255,10 +270,205 @@ export function fetchAdminAuditLogs(params: {
   page?: number;
   limit?: number;
   search?: string;
-  entityType?: 'ALL' | 'USER' | 'IPO' | 'IPO_REQUEST' | 'APPLICATION' | 'AUTH';
+  entityType?: 'ALL' | AuditEntityType;
   action?: string;
 }): Promise<PaginatedResponse<AuditLogDto>> {
   return apiRequest<PaginatedResponse<AuditLogDto>>(
     `/api/admin/audit-logs${buildQueryString(params)}`,
   );
+}
+
+export function fetchAdminAllotmentProviders(): Promise<{
+  providers: RegistrarDescriptorDto[];
+  environment: {
+    nodeEnv: string;
+    mockProviderEnabled: boolean;
+    externalProvidersEnabled: boolean;
+    schedulerEnabled: boolean;
+    schedulerIntervalMs: number;
+  };
+}> {
+  return apiRequest('/api/admin/allotment/providers');
+}
+
+export function fetchAdminIpoFeasibility(ipoId: string): Promise<{
+  feasibility: ProviderFeasibilityReportDto;
+  readiness: IpoConsentReadinessDto;
+}> {
+  return apiRequest(`/api/admin/allotment/ipos/${ipoId}/feasibility`);
+}
+
+export function updateAdminIpoRegistrarConfig(
+  ipoId: string,
+  payload: {
+    registrarCode: RegistrarCode;
+    registrarReferenceId: string;
+    autoAllotmentCheckEnabled: boolean;
+  },
+): Promise<{ ipo: IpoDto; feasibility: ProviderFeasibilityReportDto }> {
+  return apiRequest(`/api/admin/allotment/ipos/${ipoId}/registrar`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function fetchAdminAllotmentConsents(params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  userId?: string;
+  ipoId?: string;
+  userGateStatus?: 'ALL' | UserConsentStatus;
+  adminGateStatus?: 'ALL' | AdminConsentStatus;
+  dualAuthorized?: 'all' | 'true' | 'false';
+}): Promise<PaginatedResponse<AdminAllotmentConsentDto>> {
+  return apiRequest<PaginatedResponse<AdminAllotmentConsentDto>>(
+    `/api/admin/allotment/consents${buildQueryString(params)}`,
+  );
+}
+
+export function verifyAdminAllotmentConsent(
+  applicationId: string,
+  payload: {
+    status: 'VERIFIED' | 'REVOKED';
+    consentSource?: ConsentProofSource;
+    proofReference?: string;
+    revocationReason?: string;
+  },
+): Promise<{ consent: AdminAllotmentConsentDto }> {
+  return apiRequest(`/api/admin/allotment/consents/${applicationId}/verify`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function bulkVerifyAdminAllotmentConsent(payload: {
+  applicationIds: string[];
+  status: 'VERIFIED' | 'REVOKED';
+  consentSource?: ConsentProofSource;
+  proofReference?: string;
+  revocationReason?: string;
+}): Promise<{ updatedCount: number; consents: AdminAllotmentConsentDto[] }> {
+  return apiRequest('/api/admin/allotment/consents/bulk-verify', {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function importAllotmentReport(payload: {
+  ipoId: string;
+  sourceRegistrar?: RegistrarCode;
+  applyMode: 'PREVIEW' | 'APPLY_EXACT_MATCHES';
+  file: File;
+}): Promise<{
+  batch: AllotmentImportBatchDto;
+  records: AllotmentVerificationRecordDto[];
+}> {
+  const form = new FormData();
+  form.append('ipoId', payload.ipoId);
+  form.append('applyMode', payload.applyMode);
+  if (payload.sourceRegistrar) {
+    form.append('sourceRegistrar', payload.sourceRegistrar);
+  }
+  form.append('reportFile', payload.file);
+  return apiRequest('/api/admin/allotment/import', {
+    method: 'POST',
+    body: form,
+  });
+}
+
+export function applyImportBatchExactMatches(batchId: string): Promise<{
+  batch: AllotmentImportBatchDto;
+  appliedCount: number;
+}> {
+  return apiRequest(`/api/admin/allotment/batches/${batchId}/apply-exact`, {
+    method: 'POST',
+  });
+}
+
+export function fetchImportBatches(params: {
+  page?: number;
+  limit?: number;
+  ipoId?: string;
+  search?: string;
+}): Promise<PaginatedResponse<AllotmentImportBatchDto>> {
+  return apiRequest(`/api/admin/allotment/batches${buildQueryString(params)}`);
+}
+
+export function fetchVerificationRecords(params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  ipoId?: string;
+  batchId?: string;
+  reviewState?: 'ALL' | VerificationReviewState;
+  reportedOutcome?: string;
+}): Promise<PaginatedResponse<AllotmentVerificationRecordDto>> {
+  return apiRequest(`/api/admin/allotment/records${buildQueryString(params)}`);
+}
+
+export function resolveVerificationRecord(
+  recordId: string,
+  payload: {
+    action: 'APPROVE_AND_APPLY' | 'DISMISS';
+    targetStatus?: Extract<ApplicationStatus, 'ALLOTTED' | 'NOT_ALLOTTED'>;
+    remarks?: string;
+  },
+): Promise<{ record: AllotmentVerificationRecordDto }> {
+  return apiRequest(`/api/admin/allotment/records/${recordId}/resolve`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function triggerAllotmentRun(payload: {
+  ipoId?: string;
+  forceRetry?: boolean;
+}): Promise<{
+  run: AllotmentCheckRunDto;
+  scheduler: AllotmentSchedulerStatusDto;
+}> {
+  return apiRequest('/api/admin/allotment/runs', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function fetchAllotmentRuns(params: {
+  page?: number;
+  limit?: number;
+  ipoId?: string;
+}): Promise<{
+  items: AllotmentCheckRunDto[];
+  scheduler: AllotmentSchedulerStatusDto;
+  pagination: PaginationMeta;
+}> {
+  return apiRequest(`/api/admin/allotment/runs${buildQueryString(params)}`);
+}
+
+export function triggerSingleApplicationCheck(applicationId: string): Promise<{
+  executedProvider: boolean;
+  previousStatus: ApplicationStatus;
+  nextStatus: ApplicationStatus;
+  statusUpdated: boolean;
+  result: { outcome: string; message: string; allottedUnits: number | null };
+}> {
+  return apiRequest(`/api/admin/allotment/applications/${applicationId}/check`, {
+    method: 'POST',
+  });
+}
+
+export function seedLocalMockFixtures(payload: {
+  ipoId: string;
+  entries: Array<{
+    pan: string;
+    outcome: 'ALLOTTED' | 'NOT_ALLOTTED' | 'RESULT_NOT_PUBLISHED' | 'AMBIGUOUS' | 'NOT_FOUND' | 'PROVIDER_UNAVAILABLE';
+    allottedUnits?: number;
+    remarks?: string;
+  }>;
+}): Promise<{ seeded: boolean; ipoId: string; entryCount: number }> {
+  return apiRequest('/api/admin/allotment/mock-fixtures', {
+    method: 'POST',
+    body: payload,
+  });
 }

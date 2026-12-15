@@ -3,6 +3,15 @@ import { paginationQuerySchema } from './common.js';
 
 export const ipoStatusSchema = z.enum(['UPCOMING', 'OPEN', 'CLOSED', 'LISTED']);
 export const publicationStatusSchema = z.enum(['DRAFT', 'PUBLISHED']);
+export const registrarCodeSchema = z.enum([
+  'NONE',
+  'MOCK_REGISTRAR',
+  'KFINTECH',
+  'LINKINTIME',
+  'BIGSHARE',
+  'CAMEO',
+  'SKYLINE',
+]);
 
 const strictPositivePriceSchema = z.preprocess(
   (val) => {
@@ -62,6 +71,9 @@ export const createIpoSchema = z
     status: ipoStatusSchema.optional().default('UPCOMING'),
     publicationStatus: publicationStatusSchema.optional().default('DRAFT'),
     description: z.string().trim().max(1000).optional().default(''),
+    registrarCode: registrarCodeSchema.optional().default('NONE'),
+    registrarReferenceId: z.string().trim().max(120).optional().default(''),
+    autoAllotmentCheckEnabled: z.boolean().optional().default(false),
     isActive: z.boolean().optional().default(true),
   })
   .refine((data) => data.closeDate.getTime() >= data.openDate.getTime(), {
@@ -84,6 +96,9 @@ export const updateIpoSchema = z
     status: ipoStatusSchema.optional(),
     publicationStatus: publicationStatusSchema.optional(),
     description: z.string().trim().max(1000).optional(),
+    registrarCode: registrarCodeSchema.optional(),
+    registrarReferenceId: z.string().trim().max(120).optional(),
+    autoAllotmentCheckEnabled: z.boolean().optional(),
     isActive: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {

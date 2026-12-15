@@ -30,6 +30,18 @@ const hexOrBase64KeySchema = z
     return keyBuffer;
   });
 
+const booleanEnvSchema = (defaultValue: boolean) =>
+  z.preprocess((val) => {
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'string') {
+      const clean = val.trim().toLowerCase();
+      if (clean === '') return defaultValue;
+      if (clean === 'true' || clean === '1' || clean === 'yes') return true;
+      if (clean === 'false' || clean === '0' || clean === 'no') return false;
+    }
+    return val;
+  }, z.boolean());
+
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -51,6 +63,10 @@ const envSchema = z.object({
     .optional()
     .transform((val) => (val && val.trim().length > 0 ? val.trim() : undefined)),
   SESSION_TTL_HOURS: z.coerce.number().positive().max(720).default(12),
+  ALLOTMENT_MOCK_PROVIDER_ENABLED: booleanEnvSchema(true),
+  ALLOTMENT_EXTERNAL_PROVIDERS_ENABLED: booleanEnvSchema(false),
+  ALLOTMENT_SCHEDULER_ENABLED: booleanEnvSchema(false),
+  ALLOTMENT_SCHEDULER_INTERVAL_MS: z.coerce.number().int().min(5000).max(86_400_000).default(300_000),
 });
 
 export interface AppConfig {
@@ -64,6 +80,10 @@ export interface AppConfig {
   adminName: string;
   adminInitialPassword?: string;
   sessionTtlHours: number;
+  allotmentMockProviderEnabled: boolean;
+  allotmentExternalProvidersEnabled: boolean;
+  allotmentSchedulerEnabled: boolean;
+  allotmentSchedulerIntervalMs: number;
 }
 
 let cachedConfig: AppConfig | null = null;
@@ -92,6 +112,15 @@ export function getEnvConfig(forceReload = false): AppConfig {
     adminName: parsed.data.ADMIN_NAME,
     adminInitialPassword: parsed.data.ADMIN_INITIAL_PASSWORD,
     sessionTtlHours: parsed.data.SESSION_TTL_HOURS,
+    // Mock allotment verification is strictly disabled in production environments
+    allotmentMockProviderEnabled:
+      parsed.data.NODE_ENV === 'production' ? false : parsed.data.ALLOTMENT_MOCK_PROVIDER_ENABLED,
+    allotmentExternalProvidersEnabled:
+      parsed.data.NODE_ENV === 'development' || parsed.data.NODE_ENV === 'test'
+        ? false
+        : parsed.data.ALLOTMENT_EXTERNAL_PROVIDERS_ENABLED,
+    allotmentSchedulerEnabled: parsed.data.ALLOTMENT_SCHEDULER_ENABLED,
+    allotmentSchedulerIntervalMs: parsed.data.ALLOTMENT_SCHEDULER_INTERVAL_MS,
   };
 
   return cachedConfig;

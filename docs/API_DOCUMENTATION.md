@@ -14,7 +14,7 @@ All state-changing requests (`POST`, `PATCH`, `DELETE`, except `POST /api/auth/l
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/health` | Public | Returns service & MongoDB connection state (`200` connected, `503` degraded) |
+| `GET` | `/api/health` | Public | Returns non-sensitive service & DB readiness (`200` connected, `503` degraded; `Cache-Control: no-store`, no auth/CSRF required) |
 
 ---
 

@@ -36,6 +36,17 @@ export function errorHandler(
     return;
   }
 
+  if (err instanceof Error && err.name === 'MulterError') {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'UPLOAD_ERROR',
+        message: err.message,
+      },
+    });
+    return;
+  }
+
   if (err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400) {
     res.status(400).json({
       success: false,

@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  bulkUpdateUserIpoConsentController,
+  listUserAllotmentConsentsController,
+  updateUserApplicationConsentController,
+} from '../controllers/allotmentConsentController.js';
+import {
   createUserRequestController,
   getAvailableIposController,
   getUserApplicationByIdController,
@@ -16,6 +21,10 @@ import {
 import { authenticate, requirePasswordChanged } from '../middleware/authMiddleware.js';
 import { validateRequest } from '../middleware/validate.js';
 import {
+  listUserConsentsQuerySchema,
+  userConsentUpdateSchema,
+} from '../validators/allotmentValidator.js';
+import {
   listNotificationsQuerySchema,
   listUserApplicationsQuerySchema,
 } from '../validators/applicationValidator.js';
@@ -26,6 +35,7 @@ import {
 } from '../validators/requestValidator.js';
 
 const idParamsSchema = z.object({ id: objectIdSchema });
+const ipoIdParamsSchema = z.object({ ipoId: objectIdSchema });
 const dashboardQuerySchema = z.object({
   ipoId: objectIdSchema.optional(),
 });
@@ -77,6 +87,23 @@ export function createUserRouter(): Router {
     '/notifications/:id/read',
     validateRequest({ params: idParamsSchema }),
     markNotificationReadController,
+  );
+
+  // Allotment Verification Dual-Gate Consent (User Gate 1 — zero PAN visibility)
+  router.get(
+    '/allotment-consents',
+    validateRequest({ query: listUserConsentsQuerySchema }),
+    listUserAllotmentConsentsController,
+  );
+  router.patch(
+    '/allotment-consents/application/:id',
+    validateRequest({ params: idParamsSchema, body: userConsentUpdateSchema }),
+    updateUserApplicationConsentController,
+  );
+  router.patch(
+    '/allotment-consents/ipo/:ipoId',
+    validateRequest({ params: ipoIdParamsSchema, body: userConsentUpdateSchema }),
+    bulkUpdateUserIpoConsentController,
   );
 
   return router;

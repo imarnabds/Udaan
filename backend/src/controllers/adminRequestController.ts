@@ -13,7 +13,15 @@ import { escapeRegex } from '../utils/regex.js';
 import { sendPaginated, sendSuccess } from '../utils/response.js';
 import { runWithOptionalTransaction } from '../utils/transaction.js';
 
-
+export async function listAdminRequestsController(req: Request, res: Response): Promise<void> {
+  const { page, limit, search, status, userId, ipoId } = req.validatedQuery as {
+    page: number;
+    limit: number;
+    search: string;
+    status: 'ALL' | IpoRequestStatus;
+    userId?: string;
+    ipoId?: string;
+  };
 
   const filter: Record<string, unknown> = {};
   if (status !== 'ALL') filter.status = status;

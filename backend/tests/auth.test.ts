@@ -733,13 +733,13 @@ describe('Authentication & Session Security', () => {
     // Forged cookies behind the shared POP fall back to the shared IP bucket and still hit 429
     for (let i = 0; i < 3; i++) {
       await supertest(apiIsolationApp)
-        .get('/api/health')
+        .get('/api/auth/csrf-token')
         .set('X-Forwarded-For', '76.76.21.88')
         .set('Cookie', `ipo_session=forged-jwt-${i}`)
         .expect(200);
     }
     await supertest(apiIsolationApp)
-      .get('/api/health')
+      .get('/api/auth/csrf-token')
       .set('X-Forwarded-For', '76.76.21.88')
       .set('Cookie', 'ipo_session=forged-jwt-final')
       .expect(429);
@@ -909,17 +909,17 @@ describe('Authentication & Session Security', () => {
       proxyTrust: { mode: 'render', trustedProxyIps: [] },
     });
     await supertest(tokenImpersonateApp)
-      .get('/api/health')
+      .get('/api/auth/csrf-token')
       .set('X-Forwarded-For', '76.76.21.55')
       .set('Cookie', `ipo_session=${socketTok}`)
       .expect(200);
     await supertest(tokenImpersonateApp)
-      .get('/api/health')
+      .get('/api/auth/csrf-token')
       .set('X-Forwarded-For', '76.76.21.55')
       .set('Cookie', `ipo_session=${expiredJwt}`)
       .expect(200);
     await supertest(tokenImpersonateApp)
-      .get('/api/health')
+      .get('/api/auth/csrf-token')
       .set('X-Forwarded-For', '76.76.21.55')
       .set('Cookie', `ipo_session=${socketTok}`)
       .expect(429);
@@ -1095,5 +1095,81 @@ describe('Authentication & Session Security', () => {
     await supertest(headerApp).put('/api/auth/login').set('Origin', 'http://localhost:5173').expect(403);
     await supertest(headerApp).get('/api/auth/logout').expect(404);
     await supertest(headerApp).get('/api/auth/change-password').expect(404);
+  });
+
+  it('exempts GET /api/health from global API rate limits, enforces no-store headers, and omits internal DB metadata across 200 and 503 states', async () => {
+    const supertest = (await import('supertest')).default;
+    const { disconnectDatabase } = await import('../src/config/database.js');
+
+    const healthApp = createApp({
+      apiRateLimitMax: 2,
+      proxyTrust: { mode: 'render', trustedProxyIps: [] },
+    });
+
+    // Exhaust the global API rate limit on ordinary API endpoints from a single IP
+    for (let i = 0; i < 2; i++) {
+      await supertest(healthApp)
+        .get('/api/auth/csrf-token')
+        .set('X-Forwarded-For', '198.51.100.88')
+        .expect(200);
+    }
+    const apiBlocked = await supertest(healthApp)
+      .get('/api/auth/csrf-token')
+      .set('X-Forwarded-For', '198.51.100.88')
+      .expect(429);
+    expect(apiBlocked.body.error.code).toBe('RATE_LIMITED');
+
+    await supertest(healthApp)
+      .get('/api/user/dashboard')
+      .set('X-Forwarded-For', '198.51.100.88')
+      .expect(429);
+
+    // Health probes from the exact same exhausted IP continue returning 200 with strict no-store headers and minimal metadata
+    for (let i = 0; i < 5; i++) {
+      const okHealth = await supertest(healthApp)
+        .get('/api/health')
+        .set('X-Forwarded-For', '198.51.100.88')
+        .expect(200);
+
+      expect(okHealth.headers['cache-control']).toBe('private, no-store, max-age=0');
+      expect(okHealth.headers['pragma']).toBe('no-cache');
+      expect(okHealth.body.success).toBe(true);
+      expect(okHealth.body.data.status).toBe('ok');
+      expect(okHealth.body.data.service).toBe('ipo-management-portal-api');
+      expect(okHealth.body.data.database).toEqual({ connected: true });
+      expect(okHealth.body.data.database).not.toHaveProperty('dbName');
+      expect(okHealth.body.data.database).not.toHaveProperty('readyState');
+      expect(JSON.stringify(okHealth.body)).not.toContain('dbName');
+      expect(JSON.stringify(okHealth.body)).not.toContain('readyState');
+    }
+
+    // Disconnecting MongoDB switches readiness cleanly to 503 degraded without exposing dbName/readyState or caching
+    await disconnectDatabase();
+    try {
+      const degradedHealth = await supertest(healthApp)
+        .get('/api/health')
+        .set('X-Forwarded-For', '198.51.100.88')
+        .expect(503);
+
+      expect(degradedHealth.headers['cache-control']).toBe('private, no-store, max-age=0');
+      expect(degradedHealth.headers['pragma']).toBe('no-cache');
+      expect(degradedHealth.body.success).toBe(false);
+      expect(degradedHealth.body.data.status).toBe('degraded');
+      expect(degradedHealth.body.data.service).toBe('ipo-management-portal-api');
+      expect(degradedHealth.body.data.database).toEqual({ connected: false });
+      expect(degradedHealth.body.data.database).not.toHaveProperty('dbName');
+      expect(degradedHealth.body.data.database).not.toHaveProperty('readyState');
+      expect(JSON.stringify(degradedHealth.body)).not.toContain('dbName');
+      expect(JSON.stringify(degradedHealth.body)).not.toContain('readyState');
+    } finally {
+      await connectTestDb();
+    }
+
+    // Readiness recovers back to 200 after MongoDB reconnects
+    const recoveredHealth = await supertest(healthApp)
+      .get('/api/health')
+      .set('X-Forwarded-For', '198.51.100.88')
+      .expect(200);
+    expect(recoveredHealth.body.data.database).toEqual({ connected: true });
   });
 });

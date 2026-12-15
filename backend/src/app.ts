@@ -58,23 +58,28 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
-  app.use(['/api/auth', '/api/admin', '/api/user'], noStoreAuthHeaders);
-  app.use(createApiRateLimiter(options.apiRateLimitMax ?? 600, proxyConfig));
-
   app.get('/api/health', (_req, res) => {
     const dbStatus = getDatabaseStatus();
     const statusCode = dbStatus.connected ? 200 : 503;
+
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
 
     res.status(statusCode).json({
       success: dbStatus.connected,
       data: {
         status: dbStatus.connected ? 'ok' : 'degraded',
         service: 'ipo-management-portal-api',
-        database: dbStatus,
+        database: {
+          connected: dbStatus.connected,
+        },
         timestamp: new Date().toISOString(),
       },
     });
   });
+
+  app.use(['/api/auth', '/api/admin', '/api/user'], noStoreAuthHeaders);
+  app.use(createApiRateLimiter(options.apiRateLimitMax ?? 600, proxyConfig));
 
   app.use(verifyCsrf);
 

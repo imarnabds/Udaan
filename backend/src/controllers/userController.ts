@@ -292,9 +292,9 @@ export async function createUserRequestController(req: Request, res: Response): 
     return { requestDto: dto, adminNotifications: notes };
   });
 
-  emitIpoRequestCreated(requestDto);
+  await emitIpoRequestCreated(requestDto);
   for (const note of adminNotifications) {
-    emitAdminNotificationNew(note.userId, note);
+    await emitAdminNotificationNew(note.userId, note);
   }
 
   sendSuccess(res, { request: requestDto }, 201);
@@ -436,7 +436,6 @@ export async function getUserApplicationSensitiveController(
 
   const upiId = decryptSensitiveField(application.upiEncrypted);
 
-  res.setHeader('Cache-Control', 'no-store');
   sendSuccess(res, {
     id: application._id.toString(),
     upiId,

@@ -5,6 +5,7 @@ import {
   hashCsrfToken,
   safeHexTokenEquals,
   SESSION_COOKIE_NAME,
+  verifyPreLoginCsrfToken,
   verifySessionToken,
 } from '../services/sessionService.js';
 import { ForbiddenError } from '../utils/errors.js';
@@ -13,7 +14,7 @@ export const CSRF_COOKIE_NAME = 'XSRF-TOKEN';
 export const CSRF_HEADER_NAME = 'x-csrf-token';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-const CSRF_EXEMPT_PATHS = new Set(['/api/auth/login']);
+const LOGIN_CSRF_EXEMPT_IF_TRUSTED_ORIGIN = new Set(['/api/auth/login']);
 
 export function getCsrfCookieOptions() {
   const config = getEnvConfig();
@@ -59,17 +60,91 @@ export async function verifyCsrf(
 
     const config = getEnvConfig();
     const originHeader = req.headers.origin;
-    if (typeof originHeader === 'string' && originHeader.length > 0) {
-      if (!isOriginAllowed(originHeader, config.frontendUrl)) {
-        return next(new ForbiddenError('Invalid request origin', 'CSRF_ORIGIN_INVALID'));
-      }
-    } else if (typeof req.headers.referer === 'string' && req.headers.referer.length > 0) {
-      if (!isOriginAllowed(req.headers.referer, config.frontendUrl)) {
+    const refererHeader = req.headers.referer;
+    const hasOrigin = originHeader !== undefined;
+    const hasReferer = refererHeader !== undefined;
+
+    if (hasOrigin) {
+      if (
+        typeof originHeader !== 'string' ||
+        originHeader.length === 0 ||
+        !isOriginAllowed(originHeader, config.frontendUrl)
+      ) {
         return next(new ForbiddenError('Invalid request origin', 'CSRF_ORIGIN_INVALID'));
       }
     }
 
-    if (CSRF_EXEMPT_PATHS.has(req.originalUrl.split('?')[0] ?? '')) {
+    if (hasReferer) {
+      if (
+        typeof refererHeader !== 'string' ||
+        refererHeader.length === 0 ||
+        !isOriginAllowed(refererHeader, config.frontendUrl)
+      ) {
+        return next(new ForbiddenError('Invalid request origin', 'CSRF_ORIGIN_INVALID'));
+      }
+    }
+
+    const rawPath = (req.originalUrl.split('?')[0] ?? '').replace(/\/+$/, '') || '/';
+    const requestPath = rawPath.toLowerCase();
+    if (req.method.toUpperCase() === 'POST' && LOGIN_CSRF_EXEMPT_IF_TRUSTED_ORIGIN.has(requestPath)) {
+      // Browsers authenticating from the trusted first-party frontend send a validated Origin/Referer.
+      if (hasOrigin || hasReferer) {
+        return next();
+      }
+
+      // Non-browser login requests omitting both Origin and Referer must complete an explicit
+      // JSON + server-signed double-submit CSRF handshake (no blanket omission bypass).
+      if (!req.is('application/json')) {
+        return next(
+          new ForbiddenError(
+            'Origin or Referer header required for non-JSON authentication requests',
+            'CSRF_ORIGIN_REQUIRED',
+          ),
+        );
+      }
+
+      const preLoginCookie = req.cookies?.[CSRF_COOKIE_NAME];
+      const preLoginHeaderRaw = req.headers[CSRF_HEADER_NAME];
+      const preLoginHeader = Array.isArray(preLoginHeaderRaw)
+        ? preLoginHeaderRaw[0]
+        : preLoginHeaderRaw;
+
+      if (
+        typeof preLoginCookie !== 'string' ||
+        typeof preLoginHeader !== 'string' ||
+        preLoginCookie.length === 0 ||
+        preLoginHeader.length === 0
+      ) {
+        return next(
+          new ForbiddenError(
+            'Origin or Referer header required, or pre-initialized CSRF token for non-browser login',
+            'CSRF_ORIGIN_REQUIRED',
+          ),
+        );
+      }
+
+      if (!safeHexTokenEquals(preLoginCookie, preLoginHeader)) {
+        return next(new ForbiddenError('Invalid or missing CSRF token', 'CSRF_INVALID'));
+      }
+
+      let validLoginToken = verifyPreLoginCsrfToken(preLoginHeader);
+      if (!validLoginToken) {
+        const sessionToken = req.cookies?.[SESSION_COOKIE_NAME];
+        if (typeof sessionToken === 'string' && sessionToken.length > 0) {
+          const verified = await verifySessionToken(sessionToken);
+          if (verified?.session.csrfTokenHash) {
+            validLoginToken = safeHexTokenEquals(
+              hashCsrfToken(preLoginHeader),
+              verified.session.csrfTokenHash,
+            );
+          }
+        }
+      }
+
+      if (!validLoginToken) {
+        return next(new ForbiddenError('Invalid or missing CSRF token', 'CSRF_INVALID'));
+      }
+
       return next();
     }
 

@@ -2,6 +2,10 @@ import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import {
+  type ProxyTrustMode,
+  validateTrustedProxyEntries,
+} from '../middleware/proxyTrust.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,6 +56,42 @@ const envSchema = z.object({
     .transform((val) => (val && val.trim().length > 0 ? val.trim() : undefined)),
   SESSION_TTL_HOURS: z.coerce.number().positive().max(720).default(12),
   COOKIE_SAME_SITE: z.enum(['lax', 'none']).optional(),
+  TRUST_PROXY_MODE: z.enum(['none', 'render', 'trusted_ips']).optional(),
+  TRUSTED_PROXY_IPS: z
+    .string()
+    .optional()
+    .transform((val, ctx) => {
+      if (!val || val.trim().length === 0) return [] as string[];
+      const entries = val
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+      try {
+        validateTrustedProxyEntries(entries);
+      } catch (err) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: err instanceof Error ? err.message : 'Invalid TRUSTED_PROXY_IPS',
+        });
+        return z.NEVER;
+      }
+      return entries;
+    }),
+  EDGE_PROXY_SECRET: z
+    .string()
+    .optional()
+    .transform((val, ctx) => {
+      if (!val || val.trim().length === 0) return undefined;
+      const trimmed = val.trim();
+      if (trimmed.length < 32) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'EDGE_PROXY_SECRET must be at least 32 characters long when configured',
+        });
+        return z.NEVER;
+      }
+      return trimmed;
+    }),
 });
 
 export interface AppConfig {
@@ -66,6 +106,9 @@ export interface AppConfig {
   adminInitialPassword?: string;
   sessionTtlHours: number;
   cookieSameSite?: 'lax' | 'none';
+  trustProxyMode: ProxyTrustMode;
+  trustedProxyIps: string[];
+  edgeProxySecret?: string;
 }
 
 let cachedConfig: AppConfig | null = null;
@@ -83,6 +126,14 @@ export function getEnvConfig(forceReload = false): AppConfig {
     throw new Error(`Invalid environment configuration: ${issues}`);
   }
 
+  const resolvedProxyMode: ProxyTrustMode =
+    parsed.data.TRUST_PROXY_MODE ??
+    (parsed.data.TRUSTED_PROXY_IPS.length > 0
+      ? 'trusted_ips'
+      : parsed.data.NODE_ENV === 'production'
+        ? 'render'
+        : 'none');
+
   cachedConfig = {
     port: parsed.data.PORT,
     nodeEnv: parsed.data.NODE_ENV,
@@ -95,6 +146,9 @@ export function getEnvConfig(forceReload = false): AppConfig {
     adminInitialPassword: parsed.data.ADMIN_INITIAL_PASSWORD,
     sessionTtlHours: parsed.data.SESSION_TTL_HOURS,
     cookieSameSite: parsed.data.COOKIE_SAME_SITE,
+    trustProxyMode: resolvedProxyMode,
+    trustedProxyIps: parsed.data.TRUSTED_PROXY_IPS,
+    edgeProxySecret: parsed.data.EDGE_PROXY_SECRET,
   };
 
   return cachedConfig;

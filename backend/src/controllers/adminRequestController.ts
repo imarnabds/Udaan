@@ -185,8 +185,8 @@ export async function approveRequestController(req: Request, res: Response): Pro
     },
   );
 
-  emitIpoRequestUpdated(userIdStr, requestDto);
-  emitNotificationNew(userIdStr, notification);
+  await emitIpoRequestUpdated(userIdStr, requestDto);
+  await emitNotificationNew(userIdStr, notification);
 
   sendSuccess(res, { request: requestDto });
 }
@@ -256,8 +256,8 @@ export async function rejectRequestController(req: Request, res: Response): Prom
     },
   );
 
-  emitIpoRequestUpdated(userIdStr, requestDto);
-  emitNotificationNew(userIdStr, notification);
+  await emitIpoRequestUpdated(userIdStr, requestDto);
+  await emitNotificationNew(userIdStr, notification);
 
   sendSuccess(res, { request: requestDto });
 }

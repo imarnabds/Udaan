@@ -2,12 +2,18 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { io as ioClient, type Socket as ClientSocket } from 'socket.io-client';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { IpoRequest } from '../src/models/IpoRequest.js';
+import { Session } from '../src/models/Session.js';
 import { User } from '../src/models/User.js';
 import { hashPassword } from '../src/services/passwordService.js';
-import { initSocketServer } from '../src/sockets/socketServer.js';
+import { revokeSessionById } from '../src/services/sessionService.js';
+import {
+  disconnectSessionSockets,
+  initSocketServer,
+  revalidateConnectedSockets,
+} from '../src/sockets/socketServer.js';
 import { closeTestDb, connectTestDb, loginAs, resetTestDatabase } from './helpers/testDb.js';
 
 function connectAuthenticatedSocket(port: number, cookieHeader: string): Promise<ClientSocket> {
@@ -189,8 +195,11 @@ describe('Real-Time Socket.IO Synchronisation & Room Isolation', () => {
 
     const baseUrl = `http://127.0.0.1:${port}`;
     const adminAgent = request.agent(baseUrl);
+    const adminCsrfInit = await adminAgent.get('/api/auth/csrf-token').expect(200);
+    const adminInitToken = adminCsrfInit.body.data.csrfToken as string;
     const adminLoginRes = await adminAgent
       .post('/api/auth/login')
+      .set('X-CSRF-Token', adminInitToken)
       .send({ username: 'arnab', password: 'AdminStrong#2026!' })
       .expect(200);
     const adminCsrf = adminLoginRes.body.data.csrfToken as string;
@@ -519,5 +528,343 @@ describe('Real-Time Socket.IO Synchronisation & Room Isolation', () => {
       .expect(200);
 
     await expect(connectSocketWithToken(port, socketToken)).rejects.toThrow();
+  });
+
+  it('evicts already-open cookie and socketToken connections on logout, password change, admin revocation, expiry, and out-of-band DB deletion (Finding 1)', async () => {
+    const userHash = await hashPassword('UserStrong#2026!');
+    const { Ipo } = await import('../src/models/Ipo.js');
+
+    const [adminUser, ashutosh] = await User.create([
+      {
+        name: 'Arnab',
+        username: 'arnab',
+        passwordHash: userHash,
+        role: 'ADMIN',
+        isActive: true,
+        mustChangePassword: false,
+      },
+      {
+        name: 'Ashutosh',
+        username: 'ashutosh',
+        passwordHash: userHash,
+        role: 'USER',
+        isActive: true,
+        mustChangePassword: false,
+      },
+    ]);
+
+    const ipo = await Ipo.create({
+      companyName: 'Revoke Test Co',
+      ipoName: 'Revoke Test IPO',
+      openDate: new Date('2026-12-01'),
+      closeDate: new Date('2026-12-03'),
+      status: 'OPEN',
+      publicationStatus: 'PUBLISHED',
+      isActive: true,
+    });
+    await IpoRequest.create({
+      userId: ashutosh._id,
+      ipoId: ipo._id,
+      status: 'APPROVED',
+      reviewedBy: adminUser._id,
+    });
+
+    const waitDisconnect = (sock: ClientSocket) =>
+      new Promise<string>((resolve, reject) => {
+        if (!sock.connected) {
+          resolve('already-disconnected');
+          return;
+        }
+        const timer = setTimeout(() => reject(new Error('Expected socket disconnect timeout')), 3000);
+        sock.once('disconnect', (reason) => {
+          clearTimeout(timer);
+          resolve(reason);
+        });
+      });
+
+    const adminLogin = await loginAs(app, 'arnab', 'UserStrong#2026!');
+
+    // 1. LOGOUT: Open two non-browser WS clients on Session A (cookie + socketToken) + Session B (cookie)
+    const sessionA = await loginAs(app, 'ashutosh', 'UserStrong#2026!');
+    const sessionB = await loginAs(app, 'ashutosh', 'UserStrong#2026!');
+    const sockTokenA = (await sessionA.agent.get('/api/auth/socket-token').expect(200)).body.data
+      .socketToken as string;
+
+    const sockACookie = await connectAuthenticatedSocket(port, sessionA.cookieHeader);
+    const sockAToken = await connectSocketWithToken(port, sockTokenA);
+    const sockBCookie = await connectAuthenticatedSocket(port, sessionB.cookieHeader);
+
+    const revokedReceived: string[] = [];
+    sockACookie.on('application:created', () => revokedReceived.push('sockACookie'));
+    sockAToken.on('application:created', () => revokedReceived.push('sockAToken'));
+
+    try {
+      const dA1 = waitDisconnect(sockACookie);
+      const dA2 = waitDisconnect(sockAToken);
+
+      await sessionA.agent
+        .post('/api/auth/logout')
+        .set('X-CSRF-Token', sessionA.csrfToken)
+        .send({})
+        .expect(200);
+
+      await Promise.all([dA1, dA2]);
+      expect(sockACookie.connected).toBe(false);
+      expect(sockAToken.connected).toBe(false);
+      expect(sockBCookie.connected).toBe(true);
+
+      // Private event emitted now must ONLY reach Session B, NEVER logged-out Session A
+      const bReceivedPromise = new Promise<Record<string, unknown>>((resolve) => {
+        sockBCookie.once('application:created', resolve);
+      });
+      await adminLogin.agent
+        .post('/api/admin/applications')
+        .set('X-CSRF-Token', adminLogin.csrfToken)
+        .send({
+          userId: ashutosh._id.toString(),
+          ipoId: ipo._id.toString(),
+          applicantName: 'Post Logout Check',
+          pan: 'LOGOT1234A',
+          upiId: 'logoutcheck@okaxis',
+          status: 'APPLIED',
+        })
+        .expect(201);
+      const bPayload = await bReceivedPromise;
+      expect(bPayload.applicantName).toBe('Post Logout Check');
+      expect(revokedReceived).toEqual([]);
+    } finally {
+      sockACookie.disconnect();
+      sockAToken.disconnect();
+      sockBCookie.disconnect();
+    }
+
+    // 2. PASSWORD CHANGE: Revokes all OTHER open sessions and disconnects their sockets immediately
+    const pwActiveSession = await loginAs(app, 'ashutosh', 'UserStrong#2026!');
+    const pwVictimSession = await loginAs(app, 'ashutosh', 'UserStrong#2026!');
+    const victimToken = (await pwVictimSession.agent.get('/api/auth/socket-token').expect(200)).body
+      .data.socketToken as string;
+
+    const victimCookieSock = await connectAuthenticatedSocket(port, pwVictimSession.cookieHeader);
+    const victimTokenSock = await connectSocketWithToken(port, victimToken);
+    const activeTabSock = await connectAuthenticatedSocket(port, pwActiveSession.cookieHeader);
+
+    const pwVictimEvents: string[] = [];
+    victimCookieSock.on('notification:new', () => pwVictimEvents.push('victimCookie'));
+    victimTokenSock.on('notification:new', () => pwVictimEvents.push('victimToken'));
+
+    try {
+      const dV1 = waitDisconnect(victimCookieSock);
+      const dV2 = waitDisconnect(victimTokenSock);
+
+      await pwActiveSession.agent
+        .post('/api/auth/change-password')
+        .set('X-CSRF-Token', pwActiveSession.csrfToken)
+        .send({
+          currentPassword: 'UserStrong#2026!',
+          newPassword: 'UserNext#2026!',
+          confirmPassword: 'UserNext#2026!',
+        })
+        .expect(200);
+
+      await Promise.all([dV1, dV2]);
+      expect(victimCookieSock.connected).toBe(false);
+      expect(victimTokenSock.connected).toBe(false);
+      expect(activeTabSock.connected).toBe(true);
+
+      const activeNotePromise = new Promise<void>((resolve) => {
+        activeTabSock.once('notification:new', () => resolve());
+      });
+      await adminLogin.agent
+        .post('/api/admin/applications')
+        .set('X-CSRF-Token', adminLogin.csrfToken)
+        .send({
+          userId: ashutosh._id.toString(),
+          ipoId: ipo._id.toString(),
+          applicantName: 'Post Pw Change Check',
+          pan: 'PWCHG1234B',
+          upiId: 'pwchange@okaxis',
+          status: 'APPLIED',
+        })
+        .expect(201);
+      await activeNotePromise;
+      expect(pwVictimEvents).toEqual([]);
+    } finally {
+      victimCookieSock.disconnect();
+      victimTokenSock.disconnect();
+      activeTabSock.disconnect();
+    }
+
+    // 3. ADMIN REVOCATION (password reset & deactivation) disconnects existing user sockets
+    const resetTarget = await loginAs(app, 'ashutosh', 'UserNext#2026!');
+    const resetSock = await connectAuthenticatedSocket(port, resetTarget.cookieHeader);
+    try {
+      const dReset = waitDisconnect(resetSock);
+      await adminLogin.agent
+        .patch(`/api/admin/users/${ashutosh._id.toString()}/reset-password`)
+        .set('X-CSRF-Token', adminLogin.csrfToken)
+        .send({ newPassword: 'UserReset#2026!', mustChangePassword: false })
+        .expect(200);
+      await dReset;
+      expect(resetSock.connected).toBe(false);
+    } finally {
+      resetSock.disconnect();
+    }
+
+    const deactTarget = await loginAs(app, 'ashutosh', 'UserReset#2026!');
+    const deactSock = await connectAuthenticatedSocket(port, deactTarget.cookieHeader);
+    try {
+      const dDeact = waitDisconnect(deactSock);
+      await adminLogin.agent
+        .patch(`/api/admin/users/${ashutosh._id.toString()}/status`)
+        .set('X-CSRF-Token', adminLogin.csrfToken)
+        .send({ isActive: false })
+        .expect(200);
+      await dDeact;
+      expect(deactSock.connected).toBe(false);
+    } finally {
+      deactSock.disconnect();
+    }
+
+    // Re-activate user for expiry & out-of-band multi-instance DB tests
+    await adminLogin.agent
+      .patch(`/api/admin/users/${ashutosh._id.toString()}/status`)
+      .set('X-CSRF-Token', adminLogin.csrfToken)
+      .send({ isActive: true })
+      .expect(200);
+
+    // 4. DISTRIBUTED OUT-OF-BAND DB REVOCATION: Session deleted directly in MongoDB (simulating second backend instance)
+    const distSessionA = await loginAs(app, 'ashutosh', 'UserReset#2026!');
+    const distSockA = await connectAuthenticatedSocket(port, distSessionA.cookieHeader);
+    const distEvents: string[] = [];
+    distSockA.on('application:created', () => distEvents.push('shouldNotReceive'));
+
+    try {
+      // Simulate Instance B deleting session in shared MongoDB without touching Instance A memory
+      await Session.deleteMany({ userId: ashutosh._id });
+
+      // Pre-delivery verification blocks event AND disconnects revoked socket even before sweep interval
+      const dOutOfBand = waitDisconnect(distSockA);
+      await adminLogin.agent
+        .post('/api/admin/applications')
+        .set('X-CSRF-Token', adminLogin.csrfToken)
+        .send({
+          userId: ashutosh._id.toString(),
+          ipoId: ipo._id.toString(),
+          applicantName: 'Distributed Revoke Check',
+          pan: 'DISTR1234C',
+          upiId: 'distrib@okaxis',
+          status: 'APPLIED',
+        })
+        .expect(201);
+      await dOutOfBand;
+      expect(distSockA.connected).toBe(false);
+      expect(distEvents).toEqual([]);
+    } finally {
+      distSockA.disconnect();
+    }
+
+    // 5. SESSION EXPIRY: Short-lived session auto-disconnects via expiry timer and MongoDB revalidation sweep
+    const expirySession = await loginAs(app, 'ashutosh', 'UserReset#2026!');
+    await Session.updateMany(
+      { userId: ashutosh._id },
+      { $set: { expiresAt: new Date(Date.now() + 800) } },
+    );
+    const expirySock = await connectAuthenticatedSocket(port, expirySession.cookieHeader);
+    try {
+      const reason = await waitDisconnect(expirySock);
+      expect(reason).toBe('io server disconnect');
+      expect(expirySock.connected).toBe(false);
+    } finally {
+      expirySock.disconnect();
+    }
+
+    // Also verify explicit sweep catches idle session expired directly in DB without emitting events
+    const dbExpireSession = await loginAs(app, 'ashutosh', 'UserReset#2026!');
+    const dbExpireSock = await connectAuthenticatedSocket(port, dbExpireSession.cookieHeader);
+    try {
+      await Session.updateMany(
+        { userId: ashutosh._id },
+        { $set: { expiresAt: new Date(Date.now() - 1000) } },
+      );
+      const dSweep = waitDisconnect(dbExpireSock);
+      const sweepResult = await revalidateConnectedSockets();
+      expect(sweepResult.evictedIds.size).toBeGreaterThanOrEqual(1);
+      await dSweep;
+      expect(dbExpireSock.connected).toBe(false);
+    } finally {
+      dbExpireSock.disconnect();
+    }
+
+    // 6. TARGETED SINGLE-SESSION REVOCATION (revokeSessionById + disconnectSessionSockets keeps other session alive)
+    const sessKeep = await loginAs(app, 'ashutosh', 'UserReset#2026!');
+    const sessKill = await loginAs(app, 'ashutosh', 'UserReset#2026!');
+    const allAshSessions = await Session.find({
+      userId: ashutosh._id,
+      expiresAt: { $gt: new Date() },
+    }).lean();
+    expect(allAshSessions).toHaveLength(2);
+    const keepSock = await connectAuthenticatedSocket(port, sessKeep.cookieHeader);
+    const killSock = await connectAuthenticatedSocket(port, sessKill.cookieHeader);
+    try {
+      // Find session matching sessKill via login/me csrf lookup or revoking second session specifically
+      const killMeRes = await sessKill.agent.get('/api/auth/me').expect(200);
+      const killCsrf = killMeRes.body.data.csrfToken as string;
+      const { hashCsrfToken } = await import('../src/services/sessionService.js');
+      const targetSessDoc = allAshSessions.find((s) => s.csrfTokenHash === hashCsrfToken(killCsrf))!;
+      expect(targetSessDoc).toBeTruthy();
+
+      const dTarget = waitDisconnect(killSock);
+      expect(await revokeSessionById(targetSessDoc._id)).toBe(true);
+      await disconnectSessionSockets(targetSessDoc._id.toString());
+      await dTarget;
+      expect(killSock.connected).toBe(false);
+      expect(keepSock.connected).toBe(true);
+    } finally {
+      killSock.disconnect();
+      keepSock.disconnect();
+    }
+
+    // 7. DB OUTAGE / QUERY FAILURE FAILS CLOSED DURING PRIVATE EVENT DELIVERY + ROLE DRIFT EVICTION
+    const failClosedSess = await loginAs(app, 'ashutosh', 'UserReset#2026!');
+    const failClosedSock = await connectAuthenticatedSocket(port, failClosedSess.cookieHeader);
+    const leakedEvents: string[] = [];
+    failClosedSock.on('application:created', () => leakedEvents.push('application:created'));
+    failClosedSock.on('notification:new', () => leakedEvents.push('notification:new'));
+    try {
+      const dbSpy = vi.spyOn(Session, 'find').mockImplementation((() => {
+        throw new Error('Simulated transient MongoDB outage');
+      }) as unknown as typeof Session.find);
+      try {
+        await adminLogin.agent
+          .post('/api/admin/applications')
+          .set('X-CSRF-Token', adminLogin.csrfToken)
+          .send({
+            userId: ashutosh._id.toString(),
+            ipoId: ipo._id.toString(),
+            applicantName: 'DB Outage Fail Closed',
+            pan: 'FAILC1234Z',
+            upiId: 'failclosed@okaxis',
+            status: 'APPLIED',
+          })
+          .expect(201);
+        const failRes = await revalidateConnectedSockets();
+        expect(failRes.verified).toBe(false);
+      } finally {
+        dbSpy.mockRestore();
+      }
+      await new Promise((r) => setTimeout(r, 150));
+      expect(leakedEvents).toEqual([]);
+
+      // Role drift in MongoDB evicts socket cleanly
+      await User.updateOne({ _id: ashutosh._id }, { $set: { role: 'ADMIN' } });
+      const dRoleDrift = waitDisconnect(failClosedSock);
+      const roleDriftRes = await revalidateConnectedSockets();
+      expect(roleDriftRes.verified).toBe(true);
+      expect(roleDriftRes.evictedIds.size).toBeGreaterThanOrEqual(1);
+      await dRoleDrift;
+      expect(failClosedSock.connected).toBe(false);
+    } finally {
+      failClosedSock.disconnect();
+    }
   });
 });

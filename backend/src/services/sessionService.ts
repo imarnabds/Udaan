@@ -31,6 +31,44 @@ export function generateCsrfToken(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
+const PRE_LOGIN_CSRF_TTL_MS = 2 * 60 * 60 * 1000;
+
+export function generatePreLoginCsrfToken(): string {
+  const config = getEnvConfig();
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const issuedAtMs = Date.now().toString(36);
+  const sig = crypto
+    .createHmac('sha256', config.sessionSecret)
+    .update(`prelogin:${nonce}.${issuedAtMs}`)
+    .digest('hex');
+  return `${nonce}.${issuedAtMs}.${sig}`;
+}
+
+export function verifyPreLoginCsrfToken(token: string): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 3) {
+    return false;
+  }
+  const [nonce, issuedAtStr, incomingSig] = parts;
+  if (!nonce || !issuedAtStr || !incomingSig || !/^[0-9a-f]{32}$/.test(nonce)) {
+    return false;
+  }
+  const issuedAtMs = Number.parseInt(issuedAtStr, 36);
+  if (!Number.isFinite(issuedAtMs)) {
+    return false;
+  }
+  const ageMs = Date.now() - issuedAtMs;
+  if (ageMs < -60_000 || ageMs > PRE_LOGIN_CSRF_TTL_MS) {
+    return false;
+  }
+  const config = getEnvConfig();
+  const expectedSig = crypto
+    .createHmac('sha256', config.sessionSecret)
+    .update(`prelogin:${nonce}.${issuedAtStr}`)
+    .digest('hex');
+  return safeHexTokenEquals(incomingSig, expectedSig);
+}
+
 export function safeHexTokenEquals(a: string, b: string): boolean {
   if (!a || !b || a.length !== b.length) {
     return false;
@@ -192,24 +230,35 @@ export async function verifySessionToken(
   return { user, session };
 }
 
-export async function revokeSessionByToken(token: string): Promise<void> {
-  if (!token) return;
+export async function revokeSessionByToken(token: string): Promise<string | null> {
+  if (!token) return null;
   const tokenHash = hashSessionToken(token);
-  await Session.deleteOne({ tokenHash });
+  const deleted = await Session.findOneAndDelete({ tokenHash }).select('_id').lean();
+  return deleted?._id ? deleted._id.toString() : null;
+}
+
+export async function revokeSessionById(
+  sessionId: mongoose.Types.ObjectId | string,
+): Promise<boolean> {
+  if (!sessionId) return false;
+  const deleted = await Session.findByIdAndDelete(sessionId).select('_id').lean();
+  return Boolean(deleted);
 }
 
 export async function revokeUserSessions(
   userId: mongoose.Types.ObjectId | string,
   exceptSessionId?: mongoose.Types.ObjectId | string,
-): Promise<void> {
-  if (exceptSessionId) {
-    await Session.deleteMany({
-      userId,
-      _id: { $ne: exceptSessionId },
-    });
-    return;
+): Promise<string[]> {
+  const filter = exceptSessionId
+    ? { userId, _id: { $ne: exceptSessionId } }
+    : { userId };
+  const sessions = await Session.find(filter).select('_id').lean();
+  if (sessions.length === 0) {
+    return [];
   }
-  await Session.deleteMany({ userId });
+  const sessionIds = sessions.map((s) => s._id.toString());
+  await Session.deleteMany({ _id: { $in: sessions.map((s) => s._id) } });
+  return sessionIds;
 }
 
 export function getClearSessionCookieOptions(): {

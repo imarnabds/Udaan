@@ -62,8 +62,11 @@ export async function loginAs(
   user: Record<string, unknown>;
 }> {
   const agent = request.agent(app);
+  const csrfInit = await agent.get('/api/auth/csrf-token').expect(200);
+  const csrfInitToken = csrfInit.body.data.csrfToken as string;
   const res = await agent
     .post('/api/auth/login')
+    .set('X-CSRF-Token', csrfInitToken)
     .send({ username, password })
     .expect(200);
 

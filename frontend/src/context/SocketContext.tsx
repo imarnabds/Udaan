@@ -17,7 +17,7 @@ const SocketContext = createContext<SocketContextValue>({ status: 'disconnected'
 const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL as string | undefined)?.trim() || undefined;
 
 export function SocketProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<SocketConnectionState>('disconnected');
 
@@ -67,6 +67,11 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       setStatus('disconnected');
     });
 
+    socket.on('session:revoked', () => {
+      setStatus('disconnected');
+      void refreshUser();
+    });
+
     socket.on('connect_error', () => {
       setStatus('disconnected');
     });
@@ -112,7 +117,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       socket.disconnect();
       setStatus('disconnected');
     };
-  }, [user, queryClient]);
+  }, [user, queryClient, refreshUser]);
 
   return <SocketContext.Provider value={{ status }}>{children}</SocketContext.Provider>;
 }

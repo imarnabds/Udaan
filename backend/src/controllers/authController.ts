@@ -11,6 +11,7 @@ import {
   createSession,
   createSocketAuthToken,
   generateCsrfToken,
+  generatePreLoginCsrfToken,
   getClearSessionCookieOptions,
   getSessionCookieOptions,
   hashCsrfToken,
@@ -21,6 +22,7 @@ import {
   updateSessionCsrfToken,
   verifySessionToken,
 } from '../services/sessionService.js';
+import { disconnectSessionSockets } from '../sockets/socketServer.js';
 import { toUserDto } from '../utils/dto.js';
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
 import { sendSuccess } from '../utils/response.js';
@@ -54,7 +56,7 @@ export async function getCsrfTokenController(req: Request, res: Response): Promi
     }
   }
 
-  const csrfToken = issueCsrfToken(res);
+  const csrfToken = issueCsrfToken(res, generatePreLoginCsrfToken());
   sendSuccess(res, { csrfToken });
 }
 
@@ -98,7 +100,10 @@ export async function loginController(req: Request, res: Response): Promise<void
 export async function logoutController(req: Request, res: Response): Promise<void> {
   const token = req.cookies?.[SESSION_COOKIE_NAME];
   if (typeof token === 'string' && token) {
-    await revokeSessionByToken(token);
+    const revokedSessionId = await revokeSessionByToken(token);
+    if (revokedSessionId) {
+      await disconnectSessionSockets(revokedSessionId);
+    }
   }
 
   res.clearCookie(SESSION_COOKIE_NAME, getClearSessionCookieOptions());
@@ -178,8 +183,9 @@ export async function changePasswordController(req: Request, res: Response): Pro
   user.mustChangePassword = false;
   await user.save();
 
-  // Revoke all other active sessions so compromised sessions cannot persist
-  await revokeUserSessions(user._id, req.auth.session._id);
+  // Revoke all other active sessions and disconnect any active sockets bound to them
+  const revokedSessionIds = await revokeUserSessions(user._id, req.auth.session._id);
+  await disconnectSessionSockets(revokedSessionIds);
 
   // Rotate CSRF token cleanly for the active session on privilege/password change
   const nextCsrfToken = generateCsrfToken();

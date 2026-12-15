@@ -24,6 +24,7 @@ export function setupTestEnv(): void {
   process.env.ADMIN_NAME = 'Arnab';
   process.env.ADMIN_INITIAL_PASSWORD = 'ArnabInit#2026!';
   process.env.SESSION_TTL_HOURS = '12';
+  delete process.env.COOKIE_SAME_SITE;
   getEnvConfig(true);
 }
 

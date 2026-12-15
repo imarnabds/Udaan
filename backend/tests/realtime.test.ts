@@ -37,6 +37,31 @@ function connectAuthenticatedSocket(port: number, cookieHeader: string): Promise
   });
 }
 
+function connectSocketWithToken(port: number, token: string): Promise<ClientSocket> {
+  return new Promise((resolve, reject) => {
+    const client = ioClient(`http://127.0.0.1:${port}`, {
+      auth: { token },
+      transports: ['websocket'],
+      reconnection: false,
+    });
+
+    const timeout = setTimeout(() => {
+      client.disconnect();
+      reject(new Error('Socket token connection timed out'));
+    }, 5000);
+
+    client.on('connect', () => {
+      clearTimeout(timeout);
+      resolve(client);
+    });
+    client.on('connect_error', (err) => {
+      clearTimeout(timeout);
+      client.disconnect();
+      reject(err);
+    });
+  });
+}
+
 describe('Real-Time Socket.IO Synchronisation & Room Isolation', () => {
   let httpServer: http.Server;
   let ioServer: ReturnType<typeof initSocketServer>;
@@ -414,5 +439,85 @@ describe('Real-Time Socket.IO Synchronisation & Room Isolation', () => {
       raushanSocket.disconnect();
       reconnectedSocket?.disconnect();
     }
+  });
+
+  it('authenticates Socket.IO via short-lived session-bound socketToken without cross-origin cookies and rejects after logout', async () => {
+    const userHash = await hashPassword('UserStrong#2026!');
+    const { Ipo } = await import('../src/models/Ipo.js');
+
+    const [adminUser, ashutosh] = await User.create([
+      {
+        name: 'Arnab',
+        username: 'arnab',
+        passwordHash: userHash,
+        role: 'ADMIN',
+        isActive: true,
+        mustChangePassword: false,
+      },
+      {
+        name: 'Ashutosh',
+        username: 'ashutosh',
+        passwordHash: userHash,
+        role: 'USER',
+        isActive: true,
+        mustChangePassword: false,
+      },
+    ]);
+
+    const ipo = await Ipo.create({
+      companyName: 'Proxy Co',
+      ipoName: 'Proxy Co IPO',
+      openDate: new Date('2026-12-01'),
+      closeDate: new Date('2026-12-03'),
+      status: 'OPEN',
+      publicationStatus: 'PUBLISHED',
+      isActive: true,
+    });
+    await IpoRequest.create({
+      userId: ashutosh._id,
+      ipoId: ipo._id,
+      status: 'APPROVED',
+      reviewedBy: adminUser._id,
+    });
+
+    const adminLogin = await loginAs(app, 'arnab', 'UserStrong#2026!');
+    const userLogin = await loginAs(app, 'ashutosh', 'UserStrong#2026!');
+
+    const sockTokenRes = await userLogin.agent.get('/api/auth/socket-token').expect(200);
+    const socketToken = sockTokenRes.body.data.socketToken as string;
+
+    const tokenSocket = await connectSocketWithToken(port, socketToken);
+    try {
+      const appCreatedPromise = new Promise<Record<string, unknown>>((resolve) => {
+        tokenSocket.once('application:created', resolve);
+      });
+
+      await adminLogin.agent
+        .post('/api/admin/applications')
+        .set('X-CSRF-Token', adminLogin.csrfToken)
+        .send({
+          userId: ashutosh._id.toString(),
+          ipoId: ipo._id.toString(),
+          applicantName: 'Token Socket User',
+          pan: 'TOKNS1234Z',
+          upiId: 'token@okaxis',
+          status: 'APPLIED',
+        })
+        .expect(201);
+
+      const createdPayload = await appCreatedPromise;
+      expect(createdPayload.applicantName).toBe('Token Socket User');
+    } finally {
+      tokenSocket.disconnect();
+    }
+
+    // Revoking session via logout immediately invalidates socketToken handshake
+    await userLogin.agent
+      .post('/api/auth/logout')
+      .set('X-CSRF-Token', userLogin.csrfToken)
+      .send({})
+      .expect(200);
+
+    await expect(connectSocketWithToken(port, socketToken)).rejects.toThrow();
   });
 });

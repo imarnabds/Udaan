@@ -51,6 +51,7 @@ const envSchema = z.object({
     .optional()
     .transform((val) => (val && val.trim().length > 0 ? val.trim() : undefined)),
   SESSION_TTL_HOURS: z.coerce.number().positive().max(720).default(12),
+  COOKIE_SAME_SITE: z.enum(['lax', 'none']).optional(),
 });
 
 export interface AppConfig {
@@ -64,6 +65,7 @@ export interface AppConfig {
   adminName: string;
   adminInitialPassword?: string;
   sessionTtlHours: number;
+  cookieSameSite?: 'lax' | 'none';
 }
 
 let cachedConfig: AppConfig | null = null;
@@ -92,11 +94,12 @@ export function getEnvConfig(forceReload = false): AppConfig {
     adminName: parsed.data.ADMIN_NAME,
     adminInitialPassword: parsed.data.ADMIN_INITIAL_PASSWORD,
     sessionTtlHours: parsed.data.SESSION_TTL_HOURS,
+    cookieSameSite: parsed.data.COOKIE_SAME_SITE,
   };
 
   return cachedConfig;
 }
 
 export function isCrossSiteProduction(config: AppConfig = getEnvConfig()): boolean {
-  return config.nodeEnv === 'production' && config.frontendUrl.startsWith('https://');
+  return config.nodeEnv === 'production' && config.cookieSameSite === 'none';
 }

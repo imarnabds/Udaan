@@ -1,5 +1,5 @@
 import type { UserDto } from '@/types';
-import { apiRequest, setCsrfToken } from './api';
+import { apiRequest, ensureCsrfToken, setCsrfToken } from './api';
 
 export interface LoginPayload {
   username: string;
@@ -19,12 +19,16 @@ export interface AuthResponse {
 }
 
 export async function loginApi(payload: LoginPayload): Promise<AuthResponse> {
+  setCsrfToken(null);
   const data = await apiRequest<AuthResponse>('/api/auth/login', {
     method: 'POST',
     body: payload,
     skipAuthRedirect: true,
   });
-  setCsrfToken(data.csrfToken);
+  setCsrfToken(data.csrfToken || null);
+  if (!data.csrfToken) {
+    await ensureCsrfToken(true);
+  }
   return data;
 }
 
@@ -46,11 +50,25 @@ export async function fetchMeApi(): Promise<AuthResponse> {
   });
 }
 
+export async function fetchSocketTokenApi(): Promise<{
+  socketToken: string;
+  expiresInSeconds: number;
+}> {
+  return apiRequest<{ socketToken: string; expiresInSeconds: number }>('/api/auth/socket-token', {
+    method: 'GET',
+    skipAuthRedirect: true,
+  });
+}
+
 export async function changePasswordApi(
   payload: ChangePasswordPayload,
-): Promise<{ user: UserDto; message: string }> {
-  return apiRequest<{ user: UserDto; message: string }>('/api/auth/change-password', {
-    method: 'POST',
-    body: payload,
-  });
+): Promise<{ user: UserDto; csrfToken?: string; message: string }> {
+  await ensureCsrfToken(false);
+  return apiRequest<{ user: UserDto; csrfToken?: string; message: string }>(
+    '/api/auth/change-password',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
 }

@@ -2,7 +2,11 @@ import type { Server as HttpServer } from 'node:http';
 import { parse as parseCookies } from 'cookie';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import { getEnvConfig } from '../config/env.js';
-import { SESSION_COOKIE_NAME, verifySessionToken } from '../services/sessionService.js';
+import {
+  SESSION_COOKIE_NAME,
+  verifySessionToken,
+  verifySocketAuthToken,
+} from '../services/sessionService.js';
 import type {
   IpoDto,
   IpoRequestDto,
@@ -52,19 +56,21 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
   io.use(async (socket, next) => {
     try {
       const cookieHeader = socket.handshake.headers.cookie;
-      if (!cookieHeader) {
-        return next(new Error('Unauthorized: missing session cookie'));
-      }
+      const cookies = cookieHeader ? parseCookies(cookieHeader) : {};
+      const cookieToken = cookies[SESSION_COOKIE_NAME];
+      const authToken =
+        typeof socket.handshake.auth?.token === 'string'
+          ? socket.handshake.auth.token.trim()
+          : '';
 
-      const cookies = parseCookies(cookieHeader);
-      const token = cookies[SESSION_COOKIE_NAME];
-      if (!token) {
-        return next(new Error('Unauthorized: missing session token'));
-      }
+      const verified = cookieToken
+        ? await verifySessionToken(cookieToken)
+        : authToken
+          ? await verifySocketAuthToken(authToken)
+          : null;
 
-      const verified = await verifySessionToken(token);
       if (!verified) {
-        return next(new Error('Unauthorized: invalid or expired session'));
+        return next(new Error('Unauthorized: invalid or missing session'));
       }
 
       if (verified.user.mustChangePassword) {

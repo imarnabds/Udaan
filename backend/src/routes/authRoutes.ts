@@ -5,8 +5,9 @@ import {
   loginController,
   logoutController,
   meController,
+  socketTokenController,
 } from '../controllers/authController.js';
-import { authenticate } from '../middleware/authMiddleware.js';
+import { authenticate, requirePasswordChanged } from '../middleware/authMiddleware.js';
 import { createLoginRateLimiter } from '../middleware/rateLimiters.js';
 import { validateRequest } from '../middleware/validate.js';
 import { changePasswordSchema, loginSchema } from '../validators/authValidator.js';
@@ -19,6 +20,7 @@ export function createAuthRouter(loginRateLimitMax = 10): Router {
   router.post('/login', loginLimiter, validateRequest({ body: loginSchema }), loginController);
   router.post('/logout', logoutController);
   router.get('/me', authenticate, meController);
+  router.get('/socket-token', authenticate, requirePasswordChanged, socketTokenController);
   router.post(
     '/change-password',
     authenticate,

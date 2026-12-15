@@ -174,7 +174,7 @@ describe('Authentication & Session Security', () => {
     expect(rateLimitedRes.status).toBe(429);
   });
 
-  it('keeps initial admin seeding idempotent across restarts and enforces cross-site SameSite=None; Secure cookies and strict CORS in production', async () => {
+  it('keeps initial admin seeding idempotent across restarts, defaults production cookies to SameSite=Lax; Secure for Option B proxy, and supports COOKIE_SAME_SITE=none', async () => {
     const seedFirst = await seedInitialAdmin();
     expect(seedFirst.created).toBe(true);
 
@@ -191,12 +191,13 @@ describe('Authentication & Session Security', () => {
     const adminAfter = await User.findOne({ username: 'arnab' }).select('+passwordHash');
     expect(adminAfter?.passwordHash).toBe(rotatedHash);
 
-    // Simulate production deployment against https://udaan.vercel.app (with bootstrap var removed)
+    // 1. Default Option B production deployment behind Vercel /api/* rewrite against https://udaan-ipo.vercel.app
     process.env.NODE_ENV = 'production';
-    process.env.FRONTEND_URL = 'https://udaan.vercel.app/';
+    process.env.FRONTEND_URL = 'https://udaan-ipo.vercel.app/';
+    delete process.env.COOKIE_SAME_SITE;
     delete process.env.ADMIN_INITIAL_PASSWORD;
     const prodConfig = getEnvConfig(true);
-    expect(prodConfig.frontendUrl).toBe('https://udaan.vercel.app');
+    expect(prodConfig.frontendUrl).toBe('https://udaan-ipo.vercel.app');
     expect(prodConfig.adminInitialPassword).toBeUndefined();
 
     try {
@@ -212,14 +213,14 @@ describe('Authentication & Session Security', () => {
       expect(badOriginRes.body.error.code).toBe('CSRF_ORIGIN_INVALID');
       expect(badOriginRes.headers['access-control-allow-origin']).toBeUndefined();
 
-      // Allowed exact Vercel origin receives credentialed CORS + HttpOnly Secure SameSite=None cookies
+      // Allowed exact Vercel origin receives credentialed CORS + HttpOnly Secure SameSite=Lax cookies
       const loginRes = await supertest(app)
         .post('/api/auth/login')
-        .set('Origin', 'https://udaan.vercel.app')
+        .set('Origin', 'https://udaan-ipo.vercel.app')
         .send({ username: 'arnab', password: 'RotatedProd#2026!' })
         .expect(200);
 
-      expect(loginRes.headers['access-control-allow-origin']).toBe('https://udaan.vercel.app');
+      expect(loginRes.headers['access-control-allow-origin']).toBe('https://udaan-ipo.vercel.app');
       expect(loginRes.headers['access-control-allow-credentials']).toBe('true');
 
       const setCookies = loginRes.headers['set-cookie'] as unknown as string[];
@@ -227,25 +228,25 @@ describe('Authentication & Session Security', () => {
       const csrfCookie = setCookies.find((c) => c.startsWith('XSRF-TOKEN='));
       expect(sessionCookie).toContain('HttpOnly');
       expect(sessionCookie).toContain('Secure');
-      expect(sessionCookie).toContain('SameSite=None');
+      expect(sessionCookie).toContain('SameSite=Lax');
       expect(csrfCookie).toContain('Secure');
-      expect(csrfCookie).toContain('SameSite=None');
+      expect(csrfCookie).toContain('SameSite=Lax');
       expect(csrfCookie).not.toContain('HttpOnly');
 
       const cookiePairs = setCookies.map((c) => c.split(';')[0]).join('; ');
       const csrfToken = loginRes.body.data.csrfToken as string;
 
-      // Authenticated /api/auth/me works over cross-origin headers
+      // Authenticated /api/auth/me succeeds and preserves matching cookie attributes
       await supertest(app)
         .get('/api/auth/me')
-        .set('Origin', 'https://udaan.vercel.app')
+        .set('Origin', 'https://udaan-ipo.vercel.app')
         .set('Cookie', cookiePairs)
         .expect(200);
 
-      // Logout clears cookies with matching SameSite=None; Secure attributes
+      // Logout clears cookies with matching SameSite=Lax; Secure attributes
       const logoutRes = await supertest(app)
         .post('/api/auth/logout')
-        .set('Origin', 'https://udaan.vercel.app')
+        .set('Origin', 'https://udaan-ipo.vercel.app')
         .set('Cookie', cookiePairs)
         .set('X-CSRF-Token', csrfToken)
         .send({})
@@ -254,12 +255,197 @@ describe('Authentication & Session Security', () => {
       const clearCookies = logoutRes.headers['set-cookie'] as unknown as string[];
       const clearedSession = clearCookies.find((c) => c.startsWith('ipo_session='));
       const clearedCsrf = clearCookies.find((c) => c.startsWith('XSRF-TOKEN='));
-      expect(clearedSession).toContain('SameSite=None');
+      expect(clearedSession).toContain('SameSite=Lax');
       expect(clearedSession).toContain('Secure');
-      expect(clearedCsrf).toContain('SameSite=None');
+      expect(clearedCsrf).toContain('SameSite=Lax');
       expect(clearedCsrf).toContain('Secure');
+
+      // 2. Explicit cross-site override emits SameSite=None; Secure when COOKIE_SAME_SITE=none
+      process.env.COOKIE_SAME_SITE = 'none';
+      getEnvConfig(true);
+      const crossSiteApp = createApp();
+      const crossSiteLogin = await supertest(crossSiteApp)
+        .post('/api/auth/login')
+        .set('Origin', 'https://udaan-ipo.vercel.app')
+        .send({ username: 'arnab', password: 'RotatedProd#2026!' })
+        .expect(200);
+      const crossSiteCookies = crossSiteLogin.headers['set-cookie'] as unknown as string[];
+      expect(crossSiteCookies.find((c) => c.startsWith('ipo_session='))).toContain('SameSite=None');
+      expect(crossSiteCookies.find((c) => c.startsWith('XSRF-TOKEN='))).toContain('SameSite=None');
     } finally {
       setupTestEnv();
     }
+  });
+
+  it('validates first-login password change, session-bound CSRF rotation, multi-tab stability, socket-token safety, and zero auth bypasses', async () => {
+    const app = createApp();
+    const supertest = (await import('supertest')).default;
+    const { Application } = await import('../src/models/Application.js');
+    const { Ipo } = await import('../src/models/Ipo.js');
+    const { encryptSensitiveField } = await import('../src/services/encryptionService.js');
+
+    const initHash = await hashPassword('UserInit#2026!');
+    const otherHash = await hashPassword('OtherStrong#2026!');
+
+    const [ashutosh, abhay] = await User.create([
+      {
+        name: 'Ashutosh',
+        username: 'ashutosh',
+        passwordHash: initHash,
+        role: 'USER',
+        isActive: true,
+        mustChangePassword: true,
+      },
+      {
+        name: 'Abhay',
+        username: 'abhay',
+        passwordHash: otherHash,
+        role: 'USER',
+        isActive: true,
+        mustChangePassword: false,
+      },
+    ]);
+
+    const ipo = await Ipo.create({
+      companyName: 'Test Tech Ltd',
+      ipoName: 'Test Tech IPO',
+      openDate: new Date('2026-12-01'),
+      closeDate: new Date('2026-12-03'),
+      status: 'OPEN',
+      publicationStatus: 'PUBLISHED',
+      isActive: true,
+    });
+
+    const abhayApp = await Application.create({
+      userId: abhay._id,
+      ipoId: ipo._id,
+      applicantName: 'Abhay Only Applicant',
+      panEncrypted: encryptSensitiveField('ABCDE1234F'),
+      upiEncrypted: encryptSensitiveField('abhay.app@okaxis'),
+      status: 'APPLIED',
+      createdBy: abhay._id,
+      updatedBy: abhay._id,
+    });
+
+    // 1. New user logs in with initial password -> forced to change password
+    const agent = supertest.agent(app);
+    const loginRes = await agent
+      .post('/api/auth/login')
+      .send({ username: 'ashutosh', password: 'UserInit#2026!' })
+      .expect(200);
+
+    const token1 = loginRes.body.data.csrfToken as string;
+    expect(token1).toBeTruthy();
+    expect(loginRes.body.data.user.mustChangePassword).toBe(true);
+
+    // Socket token cannot be obtained before first-login password change completes
+    await agent.get('/api/auth/socket-token').expect(403);
+
+    // 2. Concurrent /api/auth/me keeps existing session-bound CSRF token stable across tabs
+    const meBeforeRes = await agent.get('/api/auth/me').expect(200);
+    expect(meBeforeRes.body.data.csrfToken).toBe(token1);
+
+    // 3. Invalid CSRF header, mismatched Referer, and CSRF recovery without session cookie cannot bypass auth
+    const badCsrfRes = await agent
+      .post('/api/auth/change-password')
+      .set('X-CSRF-Token', 'invalid-csrf-token-value-1234')
+      .send({
+        currentPassword: 'UserInit#2026!',
+        newPassword: 'AshutoshNew#2026!',
+        confirmPassword: 'AshutoshNew#2026!',
+      });
+    expect(badCsrfRes.status).toBe(403);
+    expect(badCsrfRes.body.error.code).toBe('CSRF_INVALID');
+
+    const badRefererRes = await agent
+      .post('/api/auth/change-password')
+      .set('Referer', 'https://evil.example/phish')
+      .set('X-CSRF-Token', token1)
+      .send({
+        currentPassword: 'UserInit#2026!',
+        newPassword: 'AshutoshNew#2026!',
+        confirmPassword: 'AshutoshNew#2026!',
+      });
+    expect(badRefererRes.status).toBe(403);
+    expect(badRefererRes.body.error.code).toBe('CSRF_ORIGIN_INVALID');
+
+    // Recovery endpoint without session cookie cannot authorize mutations
+    const anonCsrfRes = await supertest(app).get('/api/auth/csrf-token?rotate=false').expect(200);
+    const anonCookie = (anonCsrfRes.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+    await supertest(app)
+      .post('/api/auth/change-password')
+      .set('Cookie', anonCookie)
+      .set('X-CSRF-Token', anonCsrfRes.body.data.csrfToken)
+      .send({
+        currentPassword: 'UserInit#2026!',
+        newPassword: 'AshutoshNew#2026!',
+        confirmPassword: 'AshutoshNew#2026!',
+      })
+      .expect(401);
+
+    // 4. First-login password creation with valid CSRF succeeds, rotates CSRF token, and keeps session active
+    const changeRes = await agent
+      .post('/api/auth/change-password')
+      .set('X-CSRF-Token', token1)
+      .send({
+        currentPassword: 'UserInit#2026!',
+        newPassword: 'AshutoshNew#2026!',
+        confirmPassword: 'AshutoshNew#2026!',
+      })
+      .expect(200);
+
+    const token2 = changeRes.body.data.csrfToken as string;
+    expect(changeRes.body.data.user.mustChangePassword).toBe(false);
+    expect(token2).toBeTruthy();
+    expect(token2).not.toBe(token1);
+
+    await agent.get('/api/user/dashboard').expect(200);
+
+    // Short-lived socketToken works for WS, NOT as a REST ipo_session cookie
+    const sockTokenRes = await agent.get('/api/auth/socket-token').expect(200);
+    const socketToken = sockTokenRes.body.data.socketToken as string;
+    expect(socketToken).toBeTruthy();
+    await supertest(app)
+      .get('/api/user/dashboard')
+      .set('Cookie', `ipo_session=${socketToken}`)
+      .expect(401);
+
+    // 5. Explicit rotation binds server Session.csrfTokenHash and rejects pre-rotation token
+    const rotateRes = await agent.get('/api/auth/csrf-token?rotate=true').expect(200);
+    const token3 = rotateRes.body.data.csrfToken as string;
+    expect(token3).toBeTruthy();
+    expect(token3).not.toBe(token2);
+
+    const rawSessionCookie = (loginRes.headers['set-cookie'] as unknown as string[])
+      .find((c) => c.startsWith('ipo_session='))!
+      .split(';')[0]!;
+    const stalePairRes = await supertest(app)
+      .post('/api/user/requests')
+      .set('Cookie', `${rawSessionCookie}; XSRF-TOKEN=${token2}`)
+      .set('X-CSRF-Token', token2)
+      .send({ ipoId: ipo._id.toString() });
+    expect(stalePairRes.status).toBe(403);
+    expect(stalePairRes.body.error.code).toBe('CSRF_INVALID');
+
+    await agent
+      .post('/api/user/requests')
+      .set('X-CSRF-Token', token3)
+      .send({ ipoId: ipo._id.toString() })
+      .expect(201);
+
+    // 6. Cross-user access denied
+    await agent.get(`/api/user/applications/${abhayApp._id.toString()}`).expect(404);
+    expect(ashutosh._id).not.toEqual(abhay._id);
+
+    // 7. Logout + old password rejected + existing user logs in with updated password
+    await agent.post('/api/auth/logout').set('X-CSRF-Token', token3).send({}).expect(200);
+    await supertest(app)
+      .post('/api/auth/login')
+      .send({ username: 'ashutosh', password: 'UserInit#2026!' })
+      .expect(401);
+
+    const reLogin = await loginAs(app, 'ashutosh', 'AshutoshNew#2026!');
+    expect(reLogin.user.mustChangePassword).toBe(false);
+    expect(reLogin.csrfToken).not.toBe(token3);
   });
 });

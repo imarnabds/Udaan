@@ -572,4 +572,77 @@ test.describe('Udaan Investor Workspace End-to-End Flows', () => {
     await userContext.close();
     expect(consoleErrors).toEqual([]);
   });
+
+  test('new user first-login password change survives reloads, multiple tabs, CSRF rotation recovery, and existing user login', async ({
+    browser,
+  }) => {
+    const consoleErrors: string[] = [];
+    const TEMP_PASS = 'RaushanInit#2026!';
+    const NEXT_PASS = 'RaushanUpdated#2026!';
+
+    // 1. Admin resets Raushan requiring password change on next login
+    const adminContext = await browser.newContext();
+    const adminPage = await adminContext.newPage();
+    attachConsoleGuards(adminPage, consoleErrors);
+    await loginThroughUi(adminPage, 'arnab', NEW_ADMIN_PASSWORD);
+    await expect(adminPage).toHaveURL(/\/admin$/);
+
+    await navigateViaSidebar(adminPage, 'User Management');
+    const raushanRow = adminPage.getByRole('row', { name: /@raushan/i });
+    await raushanRow.getByRole('button', { name: 'Reset', exact: true }).click();
+    const resetDialog = adminPage.getByRole('dialog');
+    await resetDialog.getByLabel('New Password').fill(TEMP_PASS);
+    await resetDialog.getByLabel('Require password change on next login').check();
+    await resetDialog.getByRole('button', { name: 'Reset Password' }).click();
+    await expect(resetDialog).toHaveCount(0);
+    await adminContext.close();
+
+    // 2. Raushan logs in with initial password -> forced to /change-password -> multi-tab /api/auth/me + reload
+    const userContext = await browser.newContext();
+    const tabA = await userContext.newPage();
+    attachConsoleGuards(tabA, consoleErrors);
+    await loginThroughUi(tabA, 'raushan', TEMP_PASS);
+    await expect(tabA).toHaveURL(/\/change-password$/);
+
+    const tabB = await userContext.newPage();
+    attachConsoleGuards(tabB, consoleErrors);
+    await tabB.goto('/change-password');
+    await expect(tabB.getByText('Password Update Required')).toBeVisible();
+    await tabB.close();
+
+    await tabA.reload();
+    await expect(tabA.getByText('Password Update Required')).toBeVisible();
+
+    await tabA.getByLabel('Current Password').fill(TEMP_PASS);
+    await tabA.getByLabel('New Password', { exact: true }).fill(NEXT_PASS);
+    await tabA.getByLabel('Confirm New Password').fill(NEXT_PASS);
+    await tabA.getByRole('button', { name: 'Update Password' }).click();
+    await expect(tabA).toHaveURL(/\/dashboard$/);
+
+    // 3. Simulate cross-tab CSRF rotation via ?rotate=true and verify CSRF-protected logout recovers cleanly
+    await tabA.evaluate(async () => {
+      await fetch('/api/auth/csrf-token?rotate=true', { credentials: 'include' });
+    });
+    const sidebar = tabA.locator('aside[aria-label="Sidebar Container"]');
+    if ((await sidebar.getAttribute('data-expanded')) !== 'true') {
+      await tabA.getByTestId('udaan-sidebar-toggle').click();
+      await expect(sidebar).toHaveAttribute('data-expanded', 'true');
+    }
+    const logoutResponsePromise = tabA.waitForResponse(
+      (res) => res.url().includes('/api/auth/logout') && res.request().method() === 'POST',
+    );
+    await sidebar.getByRole('button', { name: 'Logout', exact: true }).click();
+    expect((await logoutResponsePromise).status()).toBe(200);
+    await expect(tabA).toHaveURL(/\/login$/);
+
+    // 4. Old password rejected; existing user logs in with new password
+    await loginThroughUi(tabA, 'raushan', TEMP_PASS);
+    await expect(tabA.getByRole('alert')).toContainText('Invalid username or password');
+
+    await loginThroughUi(tabA, 'raushan', NEXT_PASS);
+    await expect(tabA).toHaveURL(/\/dashboard$/);
+
+    await userContext.close();
+    expect(consoleErrors).toEqual([]);
+  });
 });

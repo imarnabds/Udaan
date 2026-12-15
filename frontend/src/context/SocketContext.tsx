@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
 import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
+import { fetchSocketTokenApi } from '@/services/authApi';
 import type { IpoDto, IpoRequestDto, NotificationDto, UserApplicationDto } from '@/types';
 
 export type SocketConnectionState = 'connected' | 'connecting' | 'disconnected';
@@ -32,6 +33,11 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       ? io(SOCKET_URL, {
           withCredentials: true,
           transports: ['websocket', 'polling'],
+          auth: (cb) => {
+            void fetchSocketTokenApi()
+              .then((res) => cb({ token: res.socketToken }))
+              .catch(() => cb({}));
+          },
         })
       : io({
           withCredentials: true,

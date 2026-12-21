@@ -3,22 +3,13 @@ export type UserRole = 'ADMIN' | 'USER';
 export type IpoStatus = 'UPCOMING' | 'OPEN' | 'CLOSED' | 'LISTED';
 export type PublicationStatus = 'DRAFT' | 'PUBLISHED';
 export type RegistrarCode =
-  | 'NONE'
-  | 'MOCK_REGISTRAR'
-  | 'KFINTECH'
-  | 'LINKINTIME'
-  | 'BIGSHARE'
-  | 'CAMEO'
-  | 'SKYLINE';
+  'NONE' | 'MOCK_REGISTRAR' | 'KFINTECH' | 'LINKINTIME' | 'BIGSHARE' | 'CAMEO' | 'SKYLINE';
 export type IpoRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type ApplicationStatus = 'APPLIED' | 'ALLOTTED' | 'NOT_ALLOTTED';
 export type UserConsentStatus = 'PENDING' | 'GRANTED' | 'REVOKED';
 export type AdminConsentStatus = 'PENDING' | 'VERIFIED' | 'REVOKED';
 export type ConsentProofSource =
-  | 'NOT_COLLECTED'
-  | 'WRITTEN'
-  | 'VERBAL_RECORDED'
-  | 'DIGITAL_AUTHORIZATION';
+  'NOT_COLLECTED' | 'WRITTEN' | 'VERBAL_RECORDED' | 'DIGITAL_AUTHORIZATION';
 export type AuditEntityType =
   | 'USER'
   | 'IPO'
@@ -393,11 +384,7 @@ export interface AllotmentImportBatchDto {
 }
 
 export type VerificationReviewState =
-  | 'AUTO_APPLIED'
-  | 'PENDING_REVIEW'
-  | 'APPROVED_AND_APPLIED'
-  | 'RETRY_SCHEDULED'
-  | 'DISMISSED';
+  'AUTO_APPLIED' | 'PENDING_REVIEW' | 'APPROVED_AND_APPLIED' | 'RETRY_SCHEDULED' | 'DISMISSED';
 
 export interface AllotmentVerificationRecordDto {
   id: string;

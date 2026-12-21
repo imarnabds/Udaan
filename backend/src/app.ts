@@ -7,10 +7,7 @@ import { getEnvConfig, isCrossSiteProduction } from './config/env.js';
 import { noStoreAuthHeaders } from './middleware/cacheHeaders.js';
 import { verifyCsrf } from './middleware/csrfMiddleware.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
-import {
-  createTrustProxyPredicate,
-  type ProxyTrustConfig,
-} from './middleware/proxyTrust.js';
+import { createTrustProxyPredicate, type ProxyTrustConfig } from './middleware/proxyTrust.js';
 import { createApiRateLimiter, createHealthRateLimiter } from './middleware/rateLimiters.js';
 import { createAdminRouter } from './routes/adminRoutes.js';
 import { createAuthRouter } from './routes/authRoutes.js';

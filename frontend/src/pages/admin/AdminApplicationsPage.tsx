@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpDown, Eye, EyeOff, FileText, Pencil, Plus, Search, Trash2 } from 'lucide-react';
@@ -149,6 +149,8 @@ export function AdminApplicationsPage() {
   const [editingSensitive, setEditingSensitive] = useState<{ pan: string; upiId: string } | null>(
     null,
   );
+  const [editRevealing, setEditRevealing] = useState(false);
+  const editingAppIdRef = useRef<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminApplicationDto | null>(null);
 
@@ -371,23 +373,37 @@ export function AdminApplicationsPage() {
 
   const openEditDialog = (app: AdminApplicationDto) => {
     setEditError(null);
+    editingAppIdRef.current = app.id;
     setEditingApp(app);
-    const cached = revealedMap[app.id] ?? null;
-    setEditingSensitive(cached);
+    // Reuse already-revealed values without triggering an extra sensitive-reveal audit event
+    setEditingSensitive(revealedMap[app.id] ?? null);
     editForm.reset({
       applicantName: app.applicantName,
       upiId: '',
       pan: '',
       status: app.status,
     });
-    if (!cached) {
-      void fetchAdminApplicationSensitive(app.id)
-        .then((res) => {
-          setEditingSensitive({ pan: res.pan, upiId: res.upiId });
-        })
-        .catch(() => {
-          setEditingSensitive(null);
-        });
+  };
+
+  const revealInEditDialog = async () => {
+    if (!editingApp) return;
+    const targetId = editingApp.id;
+    setEditRevealing(true);
+    try {
+      const res = await fetchAdminApplicationSensitive(targetId);
+      if (editingAppIdRef.current === targetId) {
+        setEditingSensitive({ pan: res.pan, upiId: res.upiId });
+        setRevealedMap((prev) => ({
+          ...prev,
+          [targetId]: { pan: res.pan, upiId: res.upiId },
+        }));
+      }
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Failed to reveal sensitive details');
+    } finally {
+      if (editingAppIdRef.current === targetId) {
+        setEditRevealing(false);
+      }
     }
   };
 
@@ -505,9 +521,9 @@ export function AdminApplicationsPage() {
               </div>
             ) : (
               <div className="text-muted-foreground">
-                Select both a <span className="font-medium text-foreground">User</span> (Step 1)
-                and an <span className="font-medium text-foreground">Approved IPO</span> (Step 2) to
-                add new applicant records.
+                Select both a <span className="font-medium text-foreground">User</span> (Step 1) and
+                an <span className="font-medium text-foreground">Approved IPO</span> (Step 2) to add
+                new applicant records.
               </div>
             )}
             {canAddApplicant ? (
@@ -749,8 +765,8 @@ export function AdminApplicationsPage() {
           <DialogHeader>
             <DialogTitle>Add Applicant</DialogTitle>
             <DialogDescription>
-              Enter the actual account-holder details. PAN and UPI ID are encrypted using AES-256-GCM
-              before storage in MongoDB.
+              Enter the actual account-holder details. PAN and UPI ID are encrypted using
+              AES-256-GCM before storage in MongoDB.
             </DialogDescription>
           </DialogHeader>
 
@@ -876,8 +892,10 @@ export function AdminApplicationsPage() {
         open={Boolean(editingApp)}
         onOpenChange={(open) => {
           if (!open) {
+            editingAppIdRef.current = null;
             setEditingApp(null);
             setEditingSensitive(null);
+            setEditRevealing(false);
             setEditError(null);
           }
         }}
@@ -923,6 +941,20 @@ export function AdminApplicationsPage() {
                   {editingSensitive?.upiId ?? editingApp.upiMasked}
                 </div>
               </div>
+              {!editingSensitive ? (
+                <div className="sm:col-span-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={editRevealing}
+                    onClick={() => void revealInEditDialog()}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>{editRevealing ? 'Revealing...' : 'Reveal Current PAN & UPI'}</span>
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 

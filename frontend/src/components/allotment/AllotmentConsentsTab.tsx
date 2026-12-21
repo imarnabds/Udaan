@@ -264,6 +264,7 @@ export function AllotmentConsentsTab({ selectedIpoId }: AllotmentConsentsTabProp
                 type="button"
                 size="sm"
                 onClick={() => {
+                  setConsentSource('DIGITAL_AUTHORIZATION');
                   setProofReference('');
                   setDialogTarget({ mode: 'BULK', action: 'VERIFIED' });
                 }}
@@ -404,6 +405,12 @@ export function AllotmentConsentsTab({ selectedIpoId }: AllotmentConsentsTabProp
                               size="sm"
                               variant="outline"
                               onClick={() => {
+                                const existingSource = item.adminGate.consentSource;
+                                setConsentSource(
+                                  existingSource && existingSource !== 'NOT_COLLECTED'
+                                    ? existingSource
+                                    : 'DIGITAL_AUTHORIZATION',
+                                );
                                 setProofReference(item.adminGate.proofReference || '');
                                 setDialogTarget({
                                   mode: 'SINGLE',

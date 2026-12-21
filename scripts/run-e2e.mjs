@@ -35,12 +35,19 @@ async function waitForHttp(url, timeoutMs = 30000) {
 }
 
 function spawnManaged(command, args, cwd, extraEnv = {}) {
-  const cmd = process.platform === 'win32' && command === 'npx' ? 'npx.cmd' : command;
-  return spawn(cmd, args, {
+  const isWin = process.platform === 'win32';
+  const isNpx = command === 'npx';
+  const cmd = isWin && isNpx ? process.execPath : command;
+  const finalArgs =
+    isWin && isNpx
+      ? [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js'), ...args]
+      : args;
+
+  return spawn(cmd, finalArgs, {
     cwd,
     env: { ...process.env, ...extraEnv },
     stdio: 'inherit',
-    shell: process.platform === 'win32',
+    shell: false,
   });
 }
 

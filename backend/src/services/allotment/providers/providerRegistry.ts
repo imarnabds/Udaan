@@ -43,8 +43,6 @@ export function listAllRegistrarDescriptors(): RegistrarDescriptor[] {
   ];
 }
 
-export function getVerificationProvider(
-  code: RegistrarCode,
-): AllotmentVerificationProvider | null {
+export function getVerificationProvider(code: RegistrarCode): AllotmentVerificationProvider | null {
   return providers.get(code) ?? null;
 }

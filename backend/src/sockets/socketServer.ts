@@ -241,9 +241,7 @@ export function initSocketServer(
       const cookies = cookieHeader ? parseCookies(cookieHeader) : {};
       const cookieToken = cookies[SESSION_COOKIE_NAME];
       const authToken =
-        typeof socket.handshake.auth?.token === 'string'
-          ? socket.handshake.auth.token.trim()
-          : '';
+        typeof socket.handshake.auth?.token === 'string' ? socket.handshake.auth.token.trim() : '';
 
       const verified = cookieToken
         ? await verifySessionToken(cookieToken)

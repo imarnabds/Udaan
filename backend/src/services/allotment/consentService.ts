@@ -85,7 +85,8 @@ async function notifyActiveAdminsOnUserConsent(params: {
   status: UserConsentStatus;
 }): Promise<void> {
   const admins = await User.find({ role: 'ADMIN', isActive: true }).select('_id').lean();
-  const actionLabel = params.status === 'GRANTED' ? 'authorized' : 'revoked automated check consent for';
+  const actionLabel =
+    params.status === 'GRANTED' ? 'authorized' : 'revoked automated check consent for';
   for (const admin of admins) {
     const note = await createNotification({
       userId: admin._id,
@@ -103,6 +104,7 @@ export async function updateUserGateConsent(params: {
   applicationId: string;
   status: Extract<UserConsentStatus, 'GRANTED' | 'REVOKED'>;
   note: string;
+  skipAdminNotification?: boolean;
 }): Promise<UserAllotmentConsentDto> {
   const application = await Application.findOne({
     _id: params.applicationId,
@@ -129,21 +131,27 @@ export async function updateUserGateConsent(params: {
     consentVersion: consent.consentVersion,
   };
 
+  const ipoDoc = application.ipoId as unknown as {
+    _id?: mongoose.Types.ObjectId;
+    ipoName?: string;
+  };
+  const userDoc = application.userId as unknown as {
+    _id?: mongoose.Types.ObjectId;
+    username?: string;
+  };
+  const resolvedUserId = userDoc?._id ? userDoc._id : application.userId;
+  const resolvedIpoId = ipoDoc?._id ? ipoDoc._id : application.ipoId;
+  const ipoName = ipoDoc?.ipoName ?? 'IPO';
+  const username = userDoc?.username ?? 'user';
+
   consent.userGate = {
     status: params.status,
-    actorUserId: application.userId as mongoose.Types.ObjectId,
+    actorUserId: resolvedUserId as mongoose.Types.ObjectId,
     updatedAt: new Date(),
     note: params.note,
   };
   consent.consentVersion += 1;
   await consent.save();
-
-  const ipoDoc = application.ipoId as unknown as { _id?: mongoose.Types.ObjectId; ipoName?: string };
-  const userDoc = application.userId as unknown as { _id?: mongoose.Types.ObjectId; username?: string };
-  const resolvedUserId = userDoc?._id ? userDoc._id : application.userId;
-  const resolvedIpoId = ipoDoc?._id ? ipoDoc._id : application.ipoId;
-  const ipoName = ipoDoc?.ipoName ?? 'IPO';
-  const username = userDoc?.username ?? 'user';
 
   await recordAuditLog({
     adminId: resolvedUserId,
@@ -176,15 +184,17 @@ export async function updateUserGateConsent(params: {
     emitAdminAllotmentConsentUpdated(toAdminAllotmentConsentDto(adminApp, consent));
   }
 
-  await notifyActiveAdminsOnUserConsent({
-    userId: resolvedUserId.toString(),
-    username,
-    applicationId: application._id,
-    ipoId: resolvedIpoId,
-    ipoName,
-    applicantName: application.applicantName,
-    status: params.status,
-  });
+  if (!params.skipAdminNotification) {
+    await notifyActiveAdminsOnUserConsent({
+      userId: resolvedUserId.toString(),
+      username,
+      applicationId: application._id,
+      ipoId: resolvedIpoId,
+      ipoName,
+      applicantName: application.applicantName,
+      status: params.status,
+    });
+  }
 
   return userDto;
 }
@@ -215,8 +225,31 @@ export async function bulkUpdateUserGateConsentForIpo(params: {
       applicationId: app._id.toString(),
       status: params.status,
       note: params.note,
+      skipAdminNotification: applications.length > 1,
     });
     results.push(updated);
+  }
+
+  // Emit a single consolidated notification per admin when updating multiple applicants in bulk
+  if (applications.length > 1) {
+    const first = applications[0]!;
+    const ipoDoc = first.ipoId as unknown as { _id?: mongoose.Types.ObjectId; ipoName?: string };
+    const userDoc = first.userId as unknown as { username?: string };
+    const ipoName = ipoDoc?.ipoName ?? 'IPO';
+    const resolvedIpoId = ipoDoc?._id ?? first.ipoId;
+    const username = userDoc?.username ?? 'user';
+    const actionLabel =
+      params.status === 'GRANTED' ? 'authorized' : 'revoked automated check consent for';
+    const admins = await User.find({ role: 'ADMIN', isActive: true }).select('_id').lean();
+    for (const admin of admins) {
+      const note = await createNotification({
+        userId: admin._id,
+        ipoId: resolvedIpoId,
+        type: 'ALLOTMENT_CONSENT_UPDATED',
+        message: `${ipoName}: User ${username} ${actionLabel} ${results.length} applicant(s) in bulk.`,
+      });
+      emitAdminNotificationNew(admin._id.toString(), note);
+    }
   }
 
   return {
@@ -244,8 +277,14 @@ export async function verifyAdminGateConsent(params: {
     throw new NotFoundError('Application record not found or has been deleted');
   }
 
-  const ipoDoc = application.ipoId as unknown as { _id?: mongoose.Types.ObjectId; ipoName?: string };
-  const userDoc = application.userId as unknown as { _id?: mongoose.Types.ObjectId; username?: string };
+  const ipoDoc = application.ipoId as unknown as {
+    _id?: mongoose.Types.ObjectId;
+    ipoName?: string;
+  };
+  const userDoc = application.userId as unknown as {
+    _id?: mongoose.Types.ObjectId;
+    username?: string;
+  };
   const targetUserId = userDoc?._id ?? application.userId;
   const targetIpoId = ipoDoc?._id ?? application.ipoId;
   const ipoName = ipoDoc?.ipoName ?? 'IPO';
@@ -265,7 +304,11 @@ export async function verifyAdminGateConsent(params: {
 
   const now = new Date();
   if (params.status === 'VERIFIED') {
-    if (!params.consentSource || params.consentSource === 'NOT_COLLECTED' || !params.proofReference?.trim()) {
+    if (
+      !params.consentSource ||
+      params.consentSource === 'NOT_COLLECTED' ||
+      !params.proofReference?.trim()
+    ) {
       throw new BadRequestError(
         'Consent proof source and reference are required to verify PAN-holder consent',
       );
@@ -374,7 +417,8 @@ export async function resetConsentOnApplicationMutation(params: {
 
   const nextUserId = params.application.userId.toString();
   const nextIpoId = params.application.ipoId.toString();
-  const ownershipChanged = nextUserId !== params.previousUserId || nextIpoId !== params.previousIpoId;
+  const ownershipChanged =
+    nextUserId !== params.previousUserId || nextIpoId !== params.previousIpoId;
 
   if (!ownershipChanged && !params.panChanged) {
     return;

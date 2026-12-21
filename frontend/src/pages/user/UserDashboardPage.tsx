@@ -166,26 +166,28 @@ export function UserDashboardPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Total Applicants"
-          value={dashboardQuery.isLoading ? '—' : dashboardQuery.data?.stats.totalApplicants ?? 0}
+          value={dashboardQuery.isLoading ? '—' : (dashboardQuery.data?.stats.totalApplicants ?? 0)}
           sublabel="Across all your approved IPOs"
           icon={FileText}
           tone="primary"
         />
         <StatCard
           label="Applied"
-          value={dashboardQuery.isLoading ? '—' : dashboardQuery.data?.stats.appliedCount ?? 0}
+          value={dashboardQuery.isLoading ? '—' : (dashboardQuery.data?.stats.appliedCount ?? 0)}
           icon={Clock}
           tone="warning"
         />
         <StatCard
           label="Allotted"
-          value={dashboardQuery.isLoading ? '—' : dashboardQuery.data?.stats.allottedCount ?? 0}
+          value={dashboardQuery.isLoading ? '—' : (dashboardQuery.data?.stats.allottedCount ?? 0)}
           icon={CheckCircle2}
           tone="success"
         />
         <StatCard
           label="Not Allotted"
-          value={dashboardQuery.isLoading ? '—' : dashboardQuery.data?.stats.notAllottedCount ?? 0}
+          value={
+            dashboardQuery.isLoading ? '—' : (dashboardQuery.data?.stats.notAllottedCount ?? 0)
+          }
           icon={XCircle}
           tone="danger"
         />
@@ -202,7 +204,9 @@ export function UserDashboardPage() {
               Published Offerings
             </div>
             <div className="mt-1 text-lg font-semibold tabular-nums text-foreground">
-              {dashboardQuery.isLoading ? '—' : dashboardQuery.data?.stats.publishedIposCount ?? 0}{' '}
+              {dashboardQuery.isLoading
+                ? '—'
+                : (dashboardQuery.data?.stats.publishedIposCount ?? 0)}{' '}
               <span className="text-xs font-normal text-muted-foreground">Available IPOs</span>
             </div>
           </div>
@@ -222,7 +226,7 @@ export function UserDashboardPage() {
             <div className="mt-1 text-lg font-semibold tabular-nums text-foreground">
               {dashboardQuery.isLoading
                 ? '—'
-                : dashboardQuery.data?.stats.pendingRequestsCount ?? 0}{' '}
+                : (dashboardQuery.data?.stats.pendingRequestsCount ?? 0)}{' '}
               <span className="text-xs font-normal text-muted-foreground">
                 Pending &middot; {dashboardQuery.data?.stats.approvedRequestsCount ?? 0} Approved
               </span>
@@ -241,9 +245,7 @@ export function UserDashboardPage() {
             <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               Read-Only Ledger
             </div>
-            <div className="mt-1 text-sm font-semibold text-gold">
-              Open My Applications &rarr;
-            </div>
+            <div className="mt-1 text-sm font-semibold text-gold">Open My Applications &rarr;</div>
           </div>
           <span className="flex h-9 w-9 items-center justify-center rounded-md bg-[var(--status-success-bg)] text-[var(--status-success)] transition-transform duration-200 group-hover:scale-105">
             <ClipboardCheck className="h-4 w-4" />

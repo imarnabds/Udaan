@@ -76,13 +76,10 @@ const ipoFormSchema = z
     message: 'Closing date must be on or after opening date',
     path: ['closeDate'],
   })
-  .refine(
-    (data) => !data.listingDate || new Date(data.listingDate) >= new Date(data.closeDate),
-    {
-      message: 'Listing date must be on or after closing date',
-      path: ['listingDate'],
-    },
-  );
+  .refine((data) => !data.listingDate || new Date(data.listingDate) >= new Date(data.closeDate), {
+    message: 'Listing date must be on or after closing date',
+    path: ['listingDate'],
+  });
 
 type IpoFormValues = z.infer<typeof ipoFormSchema>;
 
@@ -203,9 +200,7 @@ export function AdminIposPage() {
     mutationFn: (ipo: IpoDto) => updateAdminIpo(ipo.id, { isActive: !ipo.isActive }),
     onSuccess: (res) => {
       invalidateIpos();
-      toast.success(
-        `IPO "${res.ipo.ipoName}" ${res.ipo.isActive ? 'activated' : 'deactivated'}`,
-      );
+      toast.success(`IPO "${res.ipo.ipoName}" ${res.ipo.isActive ? 'activated' : 'deactivated'}`);
     },
     onError: (err) => {
       toast.error(err instanceof ApiError ? err.message : 'Failed to update IPO active state');
@@ -667,10 +662,7 @@ export function AdminIposPage() {
               <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                disabled={createMutation.isPending || updateMutation.isPending}
-              >
+              <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
                 {editingIpo ? 'Save Changes' : 'Create IPO'}
               </Button>
             </DialogFooter>

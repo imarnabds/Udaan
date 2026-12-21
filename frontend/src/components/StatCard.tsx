@@ -27,13 +27,7 @@ interface StatCardProps {
   tone?: StatTone;
 }
 
-export function StatCard({
-  label,
-  value,
-  sublabel,
-  icon: Icon,
-  tone = 'default',
-}: StatCardProps) {
+export function StatCard({ label, value, sublabel, icon: Icon, tone = 'default' }: StatCardProps) {
   return (
     <div
       className={cn(

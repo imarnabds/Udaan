@@ -7,11 +7,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
 import { PageHeader } from '@/components/PageHeader';
 import { PaginationControls } from '@/components/PaginationControls';
-import {
-  ActiveStatusBadge,
-  IpoStatusBadge,
-  RequestStatusBadge,
-} from '@/components/StatusBadge';
+import { ActiveStatusBadge, IpoStatusBadge, RequestStatusBadge } from '@/components/StatusBadge';
 import { TableSkeleton } from '@/components/TableSkeleton';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -40,11 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  approveAdminRequest,
-  fetchAdminRequests,
-  rejectAdminRequest,
-} from '@/services/adminApi';
+import { approveAdminRequest, fetchAdminRequests, rejectAdminRequest } from '@/services/adminApi';
 import { ApiError } from '@/services/api';
 import type { IpoRequestDto, IpoRequestStatus } from '@/types';
 import { formatDate, formatDateTime, formatIpoPrice } from '@/utils/format';
@@ -91,8 +83,7 @@ export function AdminRequestsPage() {
   });
 
   const rejectMutation = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
-      rejectAdminRequest(id, reason),
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => rejectAdminRequest(id, reason),
     onSuccess: (res) => {
       invalidateRequests();
       setReviewingReq(null);
@@ -318,7 +309,9 @@ export function AdminRequestsPage() {
 
               {reviewingReq.status === 'PENDING' ? (
                 <div className="space-y-1.5">
-                  <Label htmlFor="rejection-reason">Rejection Reason (Optional, if rejecting)</Label>
+                  <Label htmlFor="rejection-reason">
+                    Rejection Reason (Optional, if rejecting)
+                  </Label>
                   <textarea
                     id="rejection-reason"
                     rows={2}

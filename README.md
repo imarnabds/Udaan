@@ -109,6 +109,13 @@ node scripts/generate-env.mjs
 - `ADMIN_INITIAL_PASSWORD`: Temporary initial admin password (min 8 chars; rotated on first login)
 - `SESSION_TTL_HOURS=12`
 
+- `ALLOTMENT_MOCK_PROVIDER_ENABLED`: Local dev/test synthetic mock registrar (forced `false` in `production`; optional, defaults to `true` in dev/test).
+- `ALLOTMENT_EXTERNAL_PROVIDERS_ENABLED`: External registrar API flag (defaults to `false`; external adapters are currently stubbed pending official API credentials).
+- `ALLOTMENT_SCHEDULER_ENABLED`: Enables periodic background allotment sweeps (defaults to `false`).
+- `ALLOTMENT_SCHEDULER_INTERVAL_MS`: Sweep interval in ms (defaults to `300000`).
+- `COOKIE_SAME_SITE`: Optional cookie policy (`lax` default behind Vercel `/api/*` rewrite, or `none` for split-origin HTTPS).
+- `TRUST_PROXY_MODE` / `TRUSTED_PROXY_IPS` / `EDGE_PROXY_SECRET`: Safe proxy trust configuration for accurate rate limiting.
+
 ### Frontend ([frontend/.env.example](./frontend/.env.example))
 - `VITE_API_BASE_URL`: Leave blank in local Vite dev to use the same-origin proxy (`/api`), or set to the backend API URL in separated deployments.
 - `VITE_SOCKET_URL`: Leave blank in local Vite dev to use `/socket.io`, or set to the backend URL in separated deployments.
@@ -117,15 +124,10 @@ node scripts/generate-env.mjs
 
 ## 7. Database Setup (`ipo_management`)
 
-The backend connects to a single MongoDB database named **`ipo_management`** with automatic Mongoose index creation across 7 collections:
+The backend connects to a single MongoDB database named **`ipo_management`** with automatic Mongoose index creation across 11 collections:
 
-- `users`
-- `sessions`
-- `ipos`
-- `ipo_requests`
-- `applications`
-- `audit_logs`
-- `notifications`
+- Core: `users`, `sessions`, `ipos`, `ipo_requests`, `applications`, `audit_logs`, `notifications`
+- Allotment Verification: `allotment_consents`, `allotment_import_batches`, `allotment_verification_records`, `allotment_check_runs`
 
 See [DATABASE_SCHEMA.md](./docs/DATABASE_SCHEMA.md) for field constraints, indexes, and schema rules.
 

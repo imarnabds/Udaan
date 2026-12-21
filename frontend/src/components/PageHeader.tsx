@@ -28,10 +28,7 @@ export function PageHeader({ title, description, breadcrumbs, actions, meta }: P
               <span key={`${crumb.label}-${idx}`} className="flex items-center gap-1.5">
                 {idx > 0 ? <ChevronRight className="h-3 w-3 opacity-60" /> : null}
                 {crumb.href ? (
-                  <Link
-                    to={crumb.href}
-                    className="transition-colors hover:text-foreground"
-                  >
+                  <Link to={crumb.href} className="transition-colors hover:text-foreground">
                     {crumb.label}
                   </Link>
                 ) : (
@@ -53,7 +50,9 @@ export function PageHeader({ title, description, breadcrumbs, actions, meta }: P
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>
         ) : null}
       </div>
-      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div> : null}
+      {actions ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>
+      ) : null}
     </div>
   );
 }

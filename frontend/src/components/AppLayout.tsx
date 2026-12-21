@@ -416,7 +416,10 @@ export function AppLayout({ children }: { children?: ReactNode }) {
         </div>
 
         {/* Navigation Links */}
-        <nav aria-label="Primary Navigation" className="flex-1 space-y-1 overflow-y-auto px-2.5 py-4">
+        <nav
+          aria-label="Primary Navigation"
+          className="flex-1 space-y-1 overflow-y-auto px-2.5 py-4"
+        >
           {navItems.map((item) => {
             const Icon = item.icon;
             return (

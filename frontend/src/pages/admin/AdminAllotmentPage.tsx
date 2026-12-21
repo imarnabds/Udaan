@@ -66,8 +66,7 @@ export function AdminAllotmentPage() {
   );
 
   // Sync default IPO selection when IPOs load cleanly
-  const activeFeasibilityIpoId =
-    selectedIpoId !== 'ALL' ? selectedIpoId : ipos[0]?.id ?? '';
+  const activeFeasibilityIpoId = selectedIpoId !== 'ALL' ? selectedIpoId : (ipos[0]?.id ?? '');
 
   useEffect(() => {
     const target = selectedIpo ?? ipos[0];
@@ -130,10 +129,7 @@ export function AdminAllotmentPage() {
       <PageHeader
         title="Allotment Verification"
         description="Manage dual-gate verification consent, registrar provider feasibility, official CSV/XLSX imports, and automated verification sweeps."
-        breadcrumbs={[
-          { label: 'Admin', href: '/admin' },
-          { label: 'Allotment Verification' },
-        ]}
+        breadcrumbs={[{ label: 'Admin', href: '/admin' }, { label: 'Allotment Verification' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {envInfo ? (
@@ -236,8 +232,8 @@ export function AdminAllotmentPage() {
                 <CardTitle className="text-base">Registrar &amp; Provider Assignment</CardTitle>
                 <CardDescription>
                   Select the official registrar or local mock provider for{' '}
-                  {feasibility?.ipoName ?? 'this IPO'}. Real external PAN calls remain disabled until
-                  authorized API credentials are configured.
+                  {feasibility?.ipoName ?? 'this IPO'}. Real external PAN calls remain disabled
+                  until authorized API credentials are configured.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -247,6 +243,14 @@ export function AdminAllotmentPage() {
                   </p>
                 ) : (
                   <>
+                    {selectedIpoId === 'ALL' && ipos[0] ? (
+                      <div className="rounded-md border border-[var(--status-warning)]/30 bg-[var(--status-warning-bg)] px-3 py-2 text-xs text-[var(--status-warning-fg)]">
+                        Workspace scope is set to <strong>All IPOs</strong>. Provider settings below
+                        apply specifically to <strong>{ipos[0].ipoName}</strong> — choose an IPO
+                        above to configure a different offering.
+                      </div>
+                    ) : null}
+
                     <div className="space-y-1.5">
                       <Label>Registrar / Provider</Label>
                       <Select
@@ -342,9 +346,7 @@ export function AdminAllotmentPage() {
                           'Automated PAN Lookup Blocked / Fallback Mode'
                         )}
                       </Badge>
-                      <Badge variant="default">
-                        Fallback: {feasibility.fallbackMechanism}
-                      </Badge>
+                      <Badge variant="default">Fallback: {feasibility.fallbackMechanism}</Badge>
                     </div>
 
                     <p className="text-xs leading-relaxed text-muted-foreground">

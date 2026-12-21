@@ -63,17 +63,16 @@ const STATUS_LABEL: Record<ApplicationStatus, string> = {
 };
 
 export async function listAdminApplicationsController(req: Request, res: Response): Promise<void> {
-  const { page, limit, search, userId, ipoId, status, sortBy, sortOrder } =
-    req.validatedQuery as {
-      page: number;
-      limit: number;
-      search: string;
-      userId?: string;
-      ipoId?: string;
-      status: 'ALL' | ApplicationStatus;
-      sortBy: 'updatedAt' | 'createdAt' | 'applicantName' | 'status';
-      sortOrder: 'asc' | 'desc';
-    };
+  const { page, limit, search, userId, ipoId, status, sortBy, sortOrder } = req.validatedQuery as {
+    page: number;
+    limit: number;
+    search: string;
+    userId?: string;
+    ipoId?: string;
+    status: 'ALL' | ApplicationStatus;
+    sortBy: 'updatedAt' | 'createdAt' | 'applicantName' | 'status';
+    sortOrder: 'asc' | 'desc';
+  };
 
   const filter: Record<string, unknown> = { isDeleted: false };
   if (userId) filter.userId = userId;
@@ -424,10 +423,7 @@ export async function updateApplicationController(req: Request, res: Response): 
   sendSuccess(res, { application: appDto });
 }
 
-export async function softDeleteApplicationController(
-  req: Request,
-  res: Response,
-): Promise<void> {
+export async function softDeleteApplicationController(req: Request, res: Response): Promise<void> {
   const adminId = req.auth!.user._id;
   const { id } = req.validatedParams as { id: string };
 

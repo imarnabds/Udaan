@@ -3,13 +3,7 @@ import mongoose, { type Document, Schema } from 'mongoose';
 export type IpoStatus = 'UPCOMING' | 'OPEN' | 'CLOSED' | 'LISTED';
 export type PublicationStatus = 'DRAFT' | 'PUBLISHED';
 export type RegistrarCode =
-  | 'NONE'
-  | 'MOCK_REGISTRAR'
-  | 'KFINTECH'
-  | 'LINKINTIME'
-  | 'BIGSHARE'
-  | 'CAMEO'
-  | 'SKYLINE';
+  'NONE' | 'MOCK_REGISTRAR' | 'KFINTECH' | 'LINKINTIME' | 'BIGSHARE' | 'CAMEO' | 'SKYLINE';
 
 export interface IIpo extends Document {
   _id: mongoose.Types.ObjectId;
@@ -52,7 +46,9 @@ const ipoSchema = new Schema<IIpo>(
       default: null,
       validate: {
         validator: (val: number | null | undefined) =>
-          val === null || val === undefined || (typeof val === 'number' && Number.isFinite(val) && val > 0),
+          val === null ||
+          val === undefined ||
+          (typeof val === 'number' && Number.isFinite(val) && val > 0),
         message: 'IPO Price must be a positive number',
       },
     },

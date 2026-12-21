@@ -154,7 +154,13 @@ export function AdminUsersPage() {
     onSuccess: (res) => {
       invalidateUsers();
       setAddOpen(false);
-      createForm.reset({ name: '', username: '', email: '', password: '', mustChangePassword: true });
+      createForm.reset({
+        name: '',
+        username: '',
+        email: '',
+        password: '',
+        mustChangePassword: true,
+      });
       toast.success(`User account created for ${res.user.name}`);
     },
     onError: (err) => {
@@ -199,9 +205,7 @@ export function AdminUsersPage() {
     onSuccess: (res) => {
       invalidateUsers();
       setStatusTarget(null);
-      toast.success(
-        `${res.user.name} has been ${res.user.isActive ? 'activated' : 'deactivated'}`,
-      );
+      toast.success(`${res.user.name} has been ${res.user.isActive ? 'activated' : 'deactivated'}`);
     },
     onError: (err) => {
       toast.error(err instanceof ApiError ? err.message : 'Failed to update account status');

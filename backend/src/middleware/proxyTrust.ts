@@ -95,11 +95,9 @@ export function normalizeIpForRateLimit(rawIp: string | undefined): string {
       const right = halves[1] ? halves[1].split(':').filter(Boolean) : [];
       const missing = 8 - (left.length + right.length);
       if (missing >= 0) {
-        const groups = [
-          ...left,
-          ...Array.from({ length: missing }, () => '0'),
-          ...right,
-        ].map((g) => g.padStart(4, '0').toLowerCase());
+        const groups = [...left, ...Array.from({ length: missing }, () => '0'), ...right].map((g) =>
+          g.padStart(4, '0').toLowerCase(),
+        );
         if (groups.length === 8) {
           return `${groups.slice(0, 4).join(':')}::/64`;
         }
@@ -184,10 +182,7 @@ function safeHeaderEquals(a: string, b: string): boolean {
  * spoof headers. Only honors upstream Vercel client IP headers when EDGE_PROXY_SECRET matches
  * AND Express has already resolved through at least one trusted proxy hop.
  */
-export function resolveEffectiveClientIp(
-  req: Request,
-  config: ProxyTrustConfig,
-): string {
+export function resolveEffectiveClientIp(req: Request, config: ProxyTrustConfig): string {
   const baseIp = req.ip || req.socket?.remoteAddress || 'unknown';
 
   const trustPredicate = createTrustProxyPredicate(config);
@@ -213,9 +208,7 @@ export function resolveEffectiveClientIp(
         : vercelClientHeader;
       if (typeof candidateRaw === 'string' && candidateRaw.trim().length > 0) {
         // Rightmost entry in x-vercel-forwarded-for or x-real-ip set by authenticated Edge proxy
-        const rightmost = stripIpv4MappedPrefix(
-          (candidateRaw.split(',').pop() ?? '').trim(),
-        );
+        const rightmost = stripIpv4MappedPrefix((candidateRaw.split(',').pop() ?? '').trim());
         if (net.isIP(rightmost) !== 0) {
           return normalizeIpForRateLimit(rightmost);
         }

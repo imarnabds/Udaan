@@ -134,7 +134,11 @@ function parseCsvMatrix(csvText: string): string[][] {
   }
 
   if (inQuotes) {
-    throw new BadRequestError('Malformed CSV: unclosed quoted cell detected', undefined, 'INVALID_CSV');
+    throw new BadRequestError(
+      'Malformed CSV: unclosed quoted cell detected',
+      undefined,
+      'INVALID_CSV',
+    );
   }
 
   if (cell.length > 0 || row.length > 0) {
@@ -154,7 +158,11 @@ function cellValueToString(val: unknown): string {
     const record = val as Record<string, unknown>;
     if (Array.isArray(record.richText)) {
       return record.richText
-        .map((part) => (typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
+        .map((part) =>
+          typeof (part as { text?: unknown }).text === 'string'
+            ? (part as { text: string }).text
+            : '',
+        )
         .join('');
     }
     if (record.result !== undefined) {
@@ -177,7 +185,11 @@ async function parseXlsxMatrix(buffer: Buffer): Promise<string[][]> {
   await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
   const worksheet = workbook.worksheets[0];
   if (!worksheet) {
-    throw new BadRequestError('XLSX workbook does not contain any worksheet', undefined, 'EMPTY_REPORT');
+    throw new BadRequestError(
+      'XLSX workbook does not contain any worksheet',
+      undefined,
+      'EMPTY_REPORT',
+    );
   }
 
   const matrix: string[][] = [];
@@ -297,7 +309,11 @@ export async function parseAllotmentReportBuffer(params: {
   const isXlsx = lower.endsWith('.xlsx');
 
   if (!isCsv && !isXlsx) {
-    throw new BadRequestError('Only .csv and .xlsx allotment report files are supported', undefined, 'UNSUPPORTED_FILE_TYPE');
+    throw new BadRequestError(
+      'Only .csv and .xlsx allotment report files are supported',
+      undefined,
+      'UNSUPPORTED_FILE_TYPE',
+    );
   }
 
   if (params.buffer.length === 0) {
@@ -340,7 +356,7 @@ export async function parseAllotmentReportBuffer(params: {
     const rawPan = colMap.pan >= 0 ? (cells[colMap.pan] ?? '').trim().toUpperCase() : '';
     const validPan = rawPan && PAN_REGEX.test(rawPan) ? rawPan : null;
 
-    const applicantNameRaw = colMap.name >= 0 ? cells[colMap.name] ?? '' : '';
+    const applicantNameRaw = colMap.name >= 0 ? (cells[colMap.name] ?? '') : '';
     const applicantName = sanitizeCellText(applicantNameRaw).slice(0, 140);
 
     const upiRaw = colMap.upi >= 0 ? (cells[colMap.upi] ?? '').trim() : '';
@@ -351,7 +367,7 @@ export async function parseAllotmentReportBuffer(params: {
     const allottedUnits =
       Number.isFinite(parsedUnitsNum) && parsedUnitsNum >= 0 ? Math.floor(parsedUnitsNum) : null;
 
-    const statusRaw = colMap.status >= 0 ? cells[colMap.status] ?? '' : '';
+    const statusRaw = colMap.status >= 0 ? (cells[colMap.status] ?? '') : '';
     const outcome = resolveRowOutcome(statusRaw, allottedUnits);
 
     const externalReference =

@@ -1,10 +1,5 @@
 import { Badge } from '@/components/ui/badge';
-import type {
-  ApplicationStatus,
-  IpoRequestStatus,
-  IpoStatus,
-  PublicationStatus,
-} from '@/types';
+import type { ApplicationStatus, IpoRequestStatus, IpoStatus, PublicationStatus } from '@/types';
 
 const APPLICATION_STATUS_MAP: Record<
   ApplicationStatus,

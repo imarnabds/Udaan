@@ -97,3 +97,30 @@ Requires: Authenticated session + `mustChangePassword === false`.
 | `GET` | `/api/user/notifications` | Paginated notifications for the authenticated user or admin (`unreadOnly` filter supported) and `unreadCount` |
 | `PATCH` | `/api/user/notifications/read-all` | Marks all unread notifications for the authenticated user as read |
 | `PATCH` | `/api/user/notifications/:id/read` | Marks a single owned notification as read |
+| `GET` | `/api/user/allotment-consents` | Paginated Gate 1 consent status for the authenticated user's applications (zero PAN fields) |
+| `PATCH` | `/api/user/allotment-consents/application/:id` | Grants or revokes Gate 1 user authorization for automated allotment checking on one owned application |
+| `PATCH` | `/api/user/allotment-consents/ipo/:ipoId` | Bulk grants or revokes Gate 1 consent for all owned active applications under an IPO (emits one consolidated admin notification when updating multiple rows) |
+
+### Allotment Verification (`/api/admin/allotment`, Admin Only)
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/admin/allotment/providers` | Lists registered registrar descriptors and active environment guardrails (`mockProviderEnabled`, `externalProvidersEnabled`, `schedulerEnabled`) |
+| `GET` | `/api/admin/allotment/ipos/:id/feasibility` | Evaluates IPO provider feasibility, active blockers, and dual-gate consent readiness |
+| `PATCH` | `/api/admin/allotment/ipos/:id/registrar` | Updates IPO `registrarCode`, `registrarReferenceId`, and `autoAllotmentCheckEnabled` |
+| `GET` | `/api/admin/allotment/consents` | Paginated dual-gate consent records with masked PAN and Gate 1 / Gate 2 filters |
+| `PATCH` | `/api/admin/allotment/consents/:id/verify` | Verifies or revokes Gate 2 PAN-holder consent (requires `consentSource` + `proofReference`, raw PAN rejected) |
+| `PATCH` | `/api/admin/allotment/consents/bulk-verify` | Bulk verifies or revokes Gate 2 consent across selected applications |
+| `POST` | `/api/admin/allotment/mock-fixtures` | Dev/test-only synthetic fixture loader for `MOCK_REGISTRAR` (`403` in production) |
+| `POST` | `/api/admin/allotment/import` | Multipart CSV/XLSX official registrar report upload (max `2 MB`, max `5,000` rows, `PREVIEW` or `APPLY_EXACT_MATCHES`) |
+| `POST` | `/api/admin/allotment/batches/:id/apply-exact` | Applies pending exact-PAN matches in a staged batch (deduplicated, skips deleted/already-decided apps, refreshes batch summary, writes batch audit log) |
+| `GET` | `/api/admin/allotment/batches` | Paginated official report import batch summaries |
+| `GET` | `/api/admin/allotment/records` | Paginated verification outcomes and review queue items |
+| `PATCH` | `/api/admin/allotment/records/:id/resolve` | Resolves a queued item (`APPROVE_AND_APPLY` or `DISMISS`) and refreshes parent batch summary counts |
+| `POST` | `/api/admin/allotment/runs` | Triggers a guarded manual allotment verification sweep |
+| `GET` | `/api/admin/allotment/runs` | Paginated sweep execution history and scheduler timer status |
+| `POST` | `/api/admin/allotment/applications/:id/check` | Single-application guarded provider check (records an `AllotmentVerificationRecord` when provider executes) |
+
+### Additional Auth Endpoint
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/auth/socket-token` | Authenticated + password changed | Issues short-lived (120s) JWT scoped exclusively for Socket.IO handshake (rejected on REST routes) |

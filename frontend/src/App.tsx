@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
@@ -9,21 +9,62 @@ import { AuthProvider } from '@/context/AuthContext';
 import { SocketProvider } from '@/context/SocketContext';
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 import { getPageVariants } from '@/lib/motion';
-import { AdminAllotmentPage } from '@/pages/admin/AdminAllotmentPage';
-import { AdminApplicationsPage } from '@/pages/admin/AdminApplicationsPage';
-import { AdminAuditLogsPage } from '@/pages/admin/AdminAuditLogsPage';
-import { AdminIposPage } from '@/pages/admin/AdminIposPage';
-import { AdminOverviewPage } from '@/pages/admin/AdminOverviewPage';
-import { AdminRequestsPage } from '@/pages/admin/AdminRequestsPage';
-import { AdminUsersPage } from '@/pages/admin/AdminUsersPage';
-import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage';
-import { LoginPage } from '@/pages/auth/LoginPage';
-import { SettingsPage } from '@/pages/SettingsPage';
-import { UserAvailableIposPage } from '@/pages/user/UserAvailableIposPage';
-import { UserDashboardPage } from '@/pages/user/UserDashboardPage';
-import { UserMyApplicationsPage } from '@/pages/user/UserMyApplicationsPage';
-import { UserMyRequestsPage } from '@/pages/user/UserMyRequestsPage';
-import { UserNotificationsPage } from '@/pages/user/UserNotificationsPage';
+
+const AdminAllotmentPage = lazy(() =>
+  import('@/pages/admin/AdminAllotmentPage').then((m) => ({ default: m.AdminAllotmentPage })),
+);
+const AdminApplicationsPage = lazy(() =>
+  import('@/pages/admin/AdminApplicationsPage').then((m) => ({ default: m.AdminApplicationsPage })),
+);
+const AdminAuditLogsPage = lazy(() =>
+  import('@/pages/admin/AdminAuditLogsPage').then((m) => ({ default: m.AdminAuditLogsPage })),
+);
+const AdminIposPage = lazy(() =>
+  import('@/pages/admin/AdminIposPage').then((m) => ({ default: m.AdminIposPage })),
+);
+const AdminOverviewPage = lazy(() =>
+  import('@/pages/admin/AdminOverviewPage').then((m) => ({ default: m.AdminOverviewPage })),
+);
+const AdminRequestsPage = lazy(() =>
+  import('@/pages/admin/AdminRequestsPage').then((m) => ({ default: m.AdminRequestsPage })),
+);
+const AdminUsersPage = lazy(() =>
+  import('@/pages/admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage })),
+);
+const ChangePasswordPage = lazy(() =>
+  import('@/pages/auth/ChangePasswordPage').then((m) => ({ default: m.ChangePasswordPage })),
+);
+const LoginPage = lazy(() =>
+  import('@/pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
+);
+const SettingsPage = lazy(() =>
+  import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const UserAvailableIposPage = lazy(() =>
+  import('@/pages/user/UserAvailableIposPage').then((m) => ({ default: m.UserAvailableIposPage })),
+);
+const UserDashboardPage = lazy(() =>
+  import('@/pages/user/UserDashboardPage').then((m) => ({ default: m.UserDashboardPage })),
+);
+const UserMyApplicationsPage = lazy(() =>
+  import('@/pages/user/UserMyApplicationsPage').then((m) => ({
+    default: m.UserMyApplicationsPage,
+  })),
+);
+const UserMyRequestsPage = lazy(() =>
+  import('@/pages/user/UserMyRequestsPage').then((m) => ({ default: m.UserMyRequestsPage })),
+);
+const UserNotificationsPage = lazy(() =>
+  import('@/pages/user/UserNotificationsPage').then((m) => ({ default: m.UserNotificationsPage })),
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="flex min-h-[240px] items-center justify-center text-xs text-muted-foreground">
+      Loading workspace...
+    </div>
+  );
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -80,62 +121,64 @@ export function App() {
           <AuthProvider>
             <SocketProvider>
               <BrowserRouter>
-                <Routes>
-                  <Route path="/" element={<HomeRedirect />} />
-                  <Route
-                    path="/login"
-                    element={
-                      <StandalonePageMotion>
-                        <LoginPage />
-                      </StandalonePageMotion>
-                    }
-                  />
-                  <Route
-                    path="/change-password"
-                    element={
-                      <StandalonePageMotion>
-                        <ChangePasswordPage />
-                      </StandalonePageMotion>
-                    }
-                  />
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <Routes>
+                    <Route path="/" element={<HomeRedirect />} />
+                    <Route
+                      path="/login"
+                      element={
+                        <StandalonePageMotion>
+                          <LoginPage />
+                        </StandalonePageMotion>
+                      }
+                    />
+                    <Route
+                      path="/change-password"
+                      element={
+                        <StandalonePageMotion>
+                          <ChangePasswordPage />
+                        </StandalonePageMotion>
+                      }
+                    />
 
-                  {/* Persistent Admin Layout Shell */}
-                  <Route
-                    element={
-                      <ProtectedRoute allowedRole="ADMIN">
-                        <AppLayout />
-                      </ProtectedRoute>
-                    }
-                  >
-                    <Route path="/admin" element={<AdminOverviewPage />} />
-                    <Route path="/admin/users" element={<AdminUsersPage />} />
-                    <Route path="/admin/ipos" element={<AdminIposPage />} />
-                    <Route path="/admin/requests" element={<AdminRequestsPage />} />
-                    <Route path="/admin/applications" element={<AdminApplicationsPage />} />
-                    <Route path="/admin/allotment" element={<AdminAllotmentPage />} />
-                    <Route path="/admin/audit-logs" element={<AdminAuditLogsPage />} />
-                    <Route path="/admin/settings" element={<SettingsPage />} />
-                  </Route>
+                    {/* Persistent Admin Layout Shell */}
+                    <Route
+                      element={
+                        <ProtectedRoute allowedRole="ADMIN">
+                          <AppLayout />
+                        </ProtectedRoute>
+                      }
+                    >
+                      <Route path="/admin" element={<AdminOverviewPage />} />
+                      <Route path="/admin/users" element={<AdminUsersPage />} />
+                      <Route path="/admin/ipos" element={<AdminIposPage />} />
+                      <Route path="/admin/requests" element={<AdminRequestsPage />} />
+                      <Route path="/admin/applications" element={<AdminApplicationsPage />} />
+                      <Route path="/admin/allotment" element={<AdminAllotmentPage />} />
+                      <Route path="/admin/audit-logs" element={<AdminAuditLogsPage />} />
+                      <Route path="/admin/settings" element={<SettingsPage />} />
+                    </Route>
 
-                  {/* Persistent Regular User Layout Shell */}
-                  <Route
-                    element={
-                      <ProtectedRoute allowedRole="USER">
-                        <AppLayout />
-                      </ProtectedRoute>
-                    }
-                  >
-                    <Route path="/dashboard" element={<UserDashboardPage />} />
-                    <Route path="/available-ipos" element={<UserAvailableIposPage />} />
-                    <Route path="/my-requests" element={<UserMyRequestsPage />} />
-                    <Route path="/my-applications" element={<UserMyApplicationsPage />} />
-                    <Route path="/notifications" element={<UserNotificationsPage />} />
-                    <Route path="/profile" element={<SettingsPage />} />
-                    <Route path="/settings" element={<SettingsPage />} />
-                  </Route>
+                    {/* Persistent Regular User Layout Shell */}
+                    <Route
+                      element={
+                        <ProtectedRoute allowedRole="USER">
+                          <AppLayout />
+                        </ProtectedRoute>
+                      }
+                    >
+                      <Route path="/dashboard" element={<UserDashboardPage />} />
+                      <Route path="/available-ipos" element={<UserAvailableIposPage />} />
+                      <Route path="/my-requests" element={<UserMyRequestsPage />} />
+                      <Route path="/my-applications" element={<UserMyApplicationsPage />} />
+                      <Route path="/notifications" element={<UserNotificationsPage />} />
+                      <Route path="/profile" element={<SettingsPage />} />
+                      <Route path="/settings" element={<SettingsPage />} />
+                    </Route>
 
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </Suspense>
               </BrowserRouter>
               <ThemedToaster />
             </SocketProvider>

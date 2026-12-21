@@ -1,14 +1,6 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  Briefcase,
-  CheckCircle2,
-  Clock,
-  FileText,
-  Inbox,
-  Users,
-  XCircle,
-} from 'lucide-react';
+import { Briefcase, CheckCircle2, Clock, FileText, Inbox, Users, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
@@ -128,46 +120,46 @@ export function AdminOverviewPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         <StatCard
           label="Total Users"
-          value={isLoading ? '—' : data?.stats.totalUsers ?? 0}
+          value={isLoading ? '—' : (data?.stats.totalUsers ?? 0)}
           sublabel={data ? `${data.stats.activeUsers} active` : undefined}
           icon={Users}
           tone="default"
         />
         <StatCard
           label="Published IPOs"
-          value={isLoading ? '—' : data?.stats.publishedIposCount ?? 0}
+          value={isLoading ? '—' : (data?.stats.publishedIposCount ?? 0)}
           sublabel={data ? `${data.stats.totalIpos} total IPOs` : undefined}
           icon={Briefcase}
           tone="primary"
         />
         <StatCard
           label="Pending Requests"
-          value={isLoading ? '—' : data?.stats.pendingRequestsCount ?? 0}
+          value={isLoading ? '—' : (data?.stats.pendingRequestsCount ?? 0)}
           sublabel={data ? `${data.stats.approvedRequestsCount} approved` : undefined}
           icon={Inbox}
           tone="warning"
         />
         <StatCard
           label="Total Applicants"
-          value={isLoading ? '—' : data?.stats.totalApplicants ?? 0}
+          value={isLoading ? '—' : (data?.stats.totalApplicants ?? 0)}
           icon={FileText}
           tone="default"
         />
         <StatCard
           label="Applied"
-          value={isLoading ? '—' : data?.stats.appliedCount ?? 0}
+          value={isLoading ? '—' : (data?.stats.appliedCount ?? 0)}
           icon={Clock}
           tone="warning"
         />
         <StatCard
           label="Allotted"
-          value={isLoading ? '—' : data?.stats.allottedCount ?? 0}
+          value={isLoading ? '—' : (data?.stats.allottedCount ?? 0)}
           icon={CheckCircle2}
           tone="success"
         />
         <StatCard
           label="Not Allotted"
-          value={isLoading ? '—' : data?.stats.notAllottedCount ?? 0}
+          value={isLoading ? '—' : (data?.stats.notAllottedCount ?? 0)}
           icon={XCircle}
           tone="danger"
         />

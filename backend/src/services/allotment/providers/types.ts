@@ -2,11 +2,7 @@ import type { IIpo, RegistrarCode } from '../../../models/Ipo.js';
 import type { IAllotmentConsent } from '../../../models/AllotmentConsent.js';
 import type { ApplicationStatus, IApplication } from '../../../models/Application.js';
 
-export type ProviderMechanism =
-  | 'NONE'
-  | 'MOCK_SYNTHETIC'
-  | 'OFFICIAL_API'
-  | 'CSV_XLSX_IMPORT';
+export type ProviderMechanism = 'NONE' | 'MOCK_SYNTHETIC' | 'OFFICIAL_API' | 'CSV_XLSX_IMPORT';
 
 export type AllotmentLookupOutcome =
   | 'ALLOTTED'

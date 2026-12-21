@@ -47,7 +47,11 @@ export function errorHandler(
     return;
   }
 
-  if (err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400) {
+  if (
+    err instanceof SyntaxError &&
+    'status' in err &&
+    (err as { status?: number }).status === 400
+  ) {
     res.status(400).json({
       success: false,
       error: {

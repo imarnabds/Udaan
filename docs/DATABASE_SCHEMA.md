@@ -161,3 +161,26 @@ Represents an actual applicant/account-holder record entered by the administrato
 
 **Indexes**:
 - `{ userId: 1, isRead: 1, createdAt: -1 }`
+
+---
+
+## Allotment Verification Collections
+
+### 8. `allotment_consents`
+Tracks dual-gate consent (`userGate` + `adminGate`) per application.
+- **Indexes**: `{ applicationId: 1 }`, `{ userId: 1, ipoId: 1 }`, `{ 'userGate.status': 1, 'adminGate.status': 1 }`
+- Reset automatically when an application's PAN, owning user, or IPO is modified.
+
+### 9. `allotment_import_batches`
+Tracks official registrar CSV/XLSX import runs (`PREVIEW` / `APPLY_EXACT_MATCHES`, SHA-256 digest, summary counters, status).
+- **Indexes**: `{ ipoId: 1, createdAt: -1 }`
+
+### 10. `allotment_verification_records`
+Individual verification outcomes from report imports, manual checks, or scheduled sweeps (`panMasked` only stored in standard queries; optional `panHmac` hidden via `select: false`).
+- **Indexes**: `{ ipoId: 1, reviewState: 1, createdAt: -1 }`, `{ batchId: 1, rowNumber: 1 }`, `{ applicationId: 1, reviewState: 1, nextRetryAt: 1 }`, `{ runId: 1 }`
+
+### 11. `allotment_check_runs`
+Execution history and metrics for manual and scheduled allotment verification sweeps.
+- **Indexes**: `{ startedAt: -1 }`, `{ ipoId: 1, startedAt: -1 }`
+
+*(Also note `ipos` includes `registrarCode`, `registrarReferenceId`, and `autoAllotmentCheckEnabled`; `sessions` includes `csrfTokenHash`; `audit_logs` includes allotment entity types; `notifications` includes `ALLOTMENT_CONSENT_UPDATED` and `ALLOTMENT_RESULT_VERIFIED`.)*

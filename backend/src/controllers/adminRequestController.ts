@@ -9,7 +9,7 @@ import { createNotification } from '../services/notificationService.js';
 import { emitIpoRequestUpdated, emitNotificationNew } from '../sockets/socketServer.js';
 import { toIpoDto, toIpoRequestDto } from '../utils/dto.js';
 import { ConflictError, NotFoundError } from '../utils/errors.js';
-import { escapeRegex } from '../utils/regex.js';    
+import { escapeRegex } from '../utils/regex.js';
 import { sendPaginated, sendSuccess } from '../utils/response.js';
 import { runWithOptionalTransaction } from '../utils/transaction.js';
 
@@ -31,8 +31,12 @@ export async function listAdminRequestsController(req: Request, res: Response): 
   if (search) {
     const regex = new RegExp(escapeRegex(search), 'i');
     const [matchedUsers, matchedIpos] = await Promise.all([
-      User.find({ $or: [{ name: regex }, { username: regex }] }).select('_id').lean(),
-      Ipo.find({ $or: [{ ipoName: regex }, { companyName: regex }] }).select('_id').lean(),
+      User.find({ $or: [{ name: regex }, { username: regex }] })
+        .select('_id')
+        .lean(),
+      Ipo.find({ $or: [{ ipoName: regex }, { companyName: regex }] })
+        .select('_id')
+        .lean(),
     ]);
     filter.$or = [
       { userId: { $in: matchedUsers.map((u) => u._id) } },
@@ -47,7 +51,10 @@ export async function listAdminRequestsController(req: Request, res: Response): 
       .skip(skip)
       .limit(limit)
       .populate('userId', 'name username email isActive')
-      .populate('ipoId', 'ipoName companyName ipoPrice openDate closeDate listingDate status publicationStatus isActive')
+      .populate(
+        'ipoId',
+        'ipoName companyName ipoPrice openDate closeDate listingDate status publicationStatus isActive',
+      )
       .populate('reviewedBy', 'name username'),
     IpoRequest.countDocuments(filter),
   ]);
@@ -103,17 +110,18 @@ export async function getAdminRequestByIdController(req: Request, res: Response)
   const { id } = req.validatedParams as { id: string };
   const reqDoc = await IpoRequest.findById(id)
     .populate('userId', 'name username email isActive')
-    .populate('ipoId', 'ipoName companyName openDate closeDate listingDate status publicationStatus isActive')
+    .populate(
+      'ipoId',
+      'ipoName companyName openDate closeDate listingDate status publicationStatus isActive',
+    )
     .populate('reviewedBy', 'name username');
 
   if (!reqDoc) {
     throw new NotFoundError('IPO request not found');
   }
 
-  const uId =
-    (reqDoc.userId as unknown as { _id?: mongoose.Types.ObjectId })?._id ?? reqDoc.userId;
-  const iId =
-    (reqDoc.ipoId as unknown as { _id?: mongoose.Types.ObjectId })?._id ?? reqDoc.ipoId;
+  const uId = (reqDoc.userId as unknown as { _id?: mongoose.Types.ObjectId })?._id ?? reqDoc.userId;
+  const iId = (reqDoc.ipoId as unknown as { _id?: mongoose.Types.ObjectId })?._id ?? reqDoc.ipoId;
   const applicantCount = await Application.countDocuments({
     userId: uId,
     ipoId: iId,
@@ -142,7 +150,10 @@ export async function approveRequestController(req: Request, res: Response): Pro
         { new: true, ...(session ? { session } : {}) },
       )
         .populate('userId', 'name username email isActive')
-        .populate('ipoId', 'ipoName companyName ipoPrice openDate closeDate listingDate status publicationStatus isActive')
+        .populate(
+          'ipoId',
+          'ipoName companyName ipoPrice openDate closeDate listingDate status publicationStatus isActive',
+        )
         .populate('reviewedBy', 'name username');
 
       if (!updated) {
@@ -211,7 +222,10 @@ export async function rejectRequestController(req: Request, res: Response): Prom
         { new: true, ...(session ? { session } : {}) },
       )
         .populate('userId', 'name username email isActive')
-        .populate('ipoId', 'ipoName companyName ipoPrice openDate closeDate listingDate status publicationStatus isActive')
+        .populate(
+          'ipoId',
+          'ipoName companyName ipoPrice openDate closeDate listingDate status publicationStatus isActive',
+        )
         .populate('reviewedBy', 'name username');
 
       if (!updated) {
@@ -262,10 +276,7 @@ export async function rejectRequestController(req: Request, res: Response): Prom
   sendSuccess(res, { request: requestDto });
 }
 
-export async function getApprovedIposForUserController(
-  req: Request,
-  res: Response,
-): Promise<void> {
+export async function getApprovedIposForUserController(req: Request, res: Response): Promise<void> {
   const { id } = req.validatedParams as { id: string };
 
   const user = await User.findOne({ _id: id, role: 'USER' });
@@ -276,7 +287,9 @@ export async function getApprovedIposForUserController(
   const approvedRequests = await IpoRequest.find({
     userId: user._id,
     status: 'APPROVED',
-  }).select('ipoId').lean();
+  })
+    .select('ipoId')
+    .lean();
 
   if (approvedRequests.length === 0) {
     sendSuccess(res, { ipos: [] });

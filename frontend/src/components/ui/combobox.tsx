@@ -36,10 +36,7 @@ export function Combobox({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
-  const selected = useMemo(
-    () => options.find((opt) => opt.value === value),
-    [options, value],
-  );
+  const selected = useMemo(() => options.find((opt) => opt.value === value), [options, value]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -78,7 +75,9 @@ export function Combobox({
               <span>
                 {selected.label}
                 {selected.subtitle ? (
-                  <span className="ml-1.5 text-xs text-muted-foreground">({selected.subtitle})</span>
+                  <span className="ml-1.5 text-xs text-muted-foreground">
+                    ({selected.subtitle})
+                  </span>
                 ) : null}
               </span>
             ) : (

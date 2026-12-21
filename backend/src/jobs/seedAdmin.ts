@@ -54,8 +54,7 @@ export async function seedInitialAdmin(): Promise<{
   return { created: true, username: admin.username };
 }
 
-const isDirectExecution =
-  process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isDirectExecution = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 
 if (isDirectExecution) {
   connectDatabase()
@@ -70,7 +69,10 @@ if (isDirectExecution) {
       process.exit(0);
     })
     .catch(async (err: unknown) => {
-      console.error('Failed to seed initial administrator:', err instanceof Error ? err.message : err);
+      console.error(
+        'Failed to seed initial administrator:',
+        err instanceof Error ? err.message : err,
+      );
       await disconnectDatabase();
       process.exit(1);
     });

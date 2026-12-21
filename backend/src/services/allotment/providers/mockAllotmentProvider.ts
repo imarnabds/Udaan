@@ -1,10 +1,21 @@
 import { getEnvConfig } from '../../../config/env.js';
 import type { IIpo, RegistrarCode } from '../../../models/Ipo.js';
-import type { AllotmentLookupInput, AllotmentLookupResult, AllotmentVerificationProvider, RegistrarDescriptor } from './types.js';
+import type {
+  AllotmentLookupInput,
+  AllotmentLookupResult,
+  AllotmentVerificationProvider,
+  RegistrarDescriptor,
+} from './types.js';
 import { ForbiddenError } from '../../../utils/errors.js';
 
 export interface MockAllotmentFixture {
-  outcome: 'ALLOTTED' | 'NOT_ALLOTTED' | 'RESULT_NOT_PUBLISHED' | 'AMBIGUOUS' | 'NOT_FOUND' | 'PROVIDER_UNAVAILABLE';
+  outcome:
+    | 'ALLOTTED'
+    | 'NOT_ALLOTTED'
+    | 'RESULT_NOT_PUBLISHED'
+    | 'AMBIGUOUS'
+    | 'NOT_FOUND'
+    | 'PROVIDER_UNAVAILABLE';
   allottedUnits?: number;
   remarks?: string;
 }
@@ -63,10 +74,18 @@ function resolveSyntheticMockOutcome(ipoId: string, pan: string): MockAllotmentF
   }
 
   if (cleanPan.startsWith('MOCKA')) {
-    return { outcome: 'ALLOTTED', allottedUnits: 15, remarks: 'Synthetic mock allotment confirmed' };
+    return {
+      outcome: 'ALLOTTED',
+      allottedUnits: 15,
+      remarks: 'Synthetic mock allotment confirmed',
+    };
   }
   if (cleanPan.startsWith('MOCKN')) {
-    return { outcome: 'NOT_ALLOTTED', allottedUnits: 0, remarks: 'Synthetic mock non-allotment confirmed' };
+    return {
+      outcome: 'NOT_ALLOTTED',
+      allottedUnits: 0,
+      remarks: 'Synthetic mock non-allotment confirmed',
+    };
   }
   if (cleanPan.startsWith('MOCKX')) {
     return { outcome: 'AMBIGUOUS', remarks: 'Multiple synthetic applications returned' };
@@ -98,10 +117,7 @@ export class MockAllotmentProvider implements AllotmentVerificationProvider {
   public readonly code: RegistrarCode = 'MOCK_REGISTRAR';
   public readonly descriptor = MOCK_REGISTRAR_DESCRIPTOR;
 
-  public async lookupByPan(
-    input: AllotmentLookupInput,
-    ipo: IIpo,
-  ): Promise<AllotmentLookupResult> {
+  public async lookupByPan(input: AllotmentLookupInput, ipo: IIpo): Promise<AllotmentLookupResult> {
     const config = getEnvConfig();
     if (config.nodeEnv === 'production' || !config.allotmentMockProviderEnabled) {
       throw new ForbiddenError(
@@ -151,7 +167,8 @@ export class MockAllotmentProvider implements AllotmentVerificationProvider {
           mechanism: 'MOCK_SYNTHETIC',
           allottedUnits: null,
           externalReference: refTag,
-          message: fixture.remarks || 'Allotment result is not yet published; retaining Applied status.',
+          message:
+            fixture.remarks || 'Allotment result is not yet published; retaining Applied status.',
         };
       case 'AMBIGUOUS':
         return {
@@ -164,7 +181,8 @@ export class MockAllotmentProvider implements AllotmentVerificationProvider {
           mechanism: 'MOCK_SYNTHETIC',
           allottedUnits: null,
           externalReference: refTag,
-          message: fixture.remarks || 'Registrar returned ambiguous response; sent for admin review.',
+          message:
+            fixture.remarks || 'Registrar returned ambiguous response; sent for admin review.',
         };
       case 'PROVIDER_UNAVAILABLE':
         return {
@@ -177,7 +195,8 @@ export class MockAllotmentProvider implements AllotmentVerificationProvider {
           mechanism: 'MOCK_SYNTHETIC',
           allottedUnits: null,
           externalReference: refTag,
-          message: fixture.remarks || 'Mock registrar temporarily unavailable; retaining Applied status.',
+          message:
+            fixture.remarks || 'Mock registrar temporarily unavailable; retaining Applied status.',
         };
       case 'NOT_FOUND':
       default:

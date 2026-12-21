@@ -14,10 +14,7 @@ import { createLoginRateLimiter } from '../middleware/rateLimiters.js';
 import { validateRequest } from '../middleware/validate.js';
 import { changePasswordSchema, loginSchema } from '../validators/authValidator.js';
 
-export function createAuthRouter(
-  loginRateLimitMax = 10,
-  proxyConfig?: ProxyTrustConfig,
-): Router {
+export function createAuthRouter(loginRateLimitMax = 10, proxyConfig?: ProxyTrustConfig): Router {
   const router = Router();
   const loginLimiter = createLoginRateLimiter(loginRateLimitMax, proxyConfig);
 

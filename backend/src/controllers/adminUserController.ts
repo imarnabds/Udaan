@@ -41,10 +41,7 @@ export async function getAdminDashboardController(_req: Request, res: Response):
     Application.countDocuments({ isDeleted: false, status: 'APPLIED' }),
     Application.countDocuments({ isDeleted: false, status: 'ALLOTTED' }),
     Application.countDocuments({ isDeleted: false, status: 'NOT_ALLOTTED' }),
-    AuditLog.find({})
-      .sort({ timestamp: -1 })
-      .limit(8)
-      .populate('adminId', 'name username'),
+    AuditLog.find({}).sort({ timestamp: -1 }).limit(8).populate('adminId', 'name username'),
     Application.aggregate<{
       _id: mongoose.Types.ObjectId;
       total: number;

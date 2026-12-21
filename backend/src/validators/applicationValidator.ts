@@ -49,13 +49,19 @@ export const listAdminApplicationsQuerySchema = paginationQuerySchema.extend({
   userId: objectIdSchema.optional(),
   ipoId: objectIdSchema.optional(),
   status: z.enum(['ALL', 'APPLIED', 'ALLOTTED', 'NOT_ALLOTTED']).optional().default('ALL'),
-  sortBy: z.enum(['updatedAt', 'createdAt', 'applicantName', 'status']).optional().default('updatedAt'),
+  sortBy: z
+    .enum(['updatedAt', 'createdAt', 'applicantName', 'status'])
+    .optional()
+    .default('updatedAt'),
 });
 
 export const listUserApplicationsQuerySchema = paginationQuerySchema.extend({
   ipoId: objectIdSchema.optional(),
   status: z.enum(['ALL', 'APPLIED', 'ALLOTTED', 'NOT_ALLOTTED']).optional().default('ALL'),
-  sortBy: z.enum(['updatedAt', 'createdAt', 'applicantName', 'status']).optional().default('updatedAt'),
+  sortBy: z
+    .enum(['updatedAt', 'createdAt', 'applicantName', 'status'])
+    .optional()
+    .default('updatedAt'),
 });
 
 export const listAuditLogsQuerySchema = paginationQuerySchema.extend({

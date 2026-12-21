@@ -2,10 +2,7 @@ import type mongoose from 'mongoose';
 import { AllotmentConsent } from '../../models/AllotmentConsent.js';
 import { Application, type ApplicationStatus } from '../../models/Application.js';
 import { Ipo } from '../../models/Ipo.js';
-import {
-  emitApplicationUpdated,
-  emitNotificationNew,
-} from '../../sockets/socketServer.js';
+import { emitApplicationUpdated, emitNotificationNew } from '../../sockets/socketServer.js';
 import { toUserApplicationDto } from '../../utils/dto.js';
 import { NotFoundError } from '../../utils/errors.js';
 import { recordAuditLog } from '../auditService.js';
@@ -13,10 +10,7 @@ import { decryptSensitiveField, maskPan } from '../encryptionService.js';
 import { createNotification } from '../notificationService.js';
 import { assessApplicationVerificationEligibility } from './providers/providerFeasibility.js';
 import { getVerificationProvider } from './providers/providerRegistry.js';
-import type {
-  AllotmentLookupResult,
-  VerifyApplicationWithGuardResult,
-} from './providers/types.js';
+import type { AllotmentLookupResult, VerifyApplicationWithGuardResult } from './providers/types.js';
 
 const STATUS_LABEL: Record<ApplicationStatus, string> = {
   APPLIED: 'Applied',
@@ -106,7 +100,10 @@ export async function verifyApplicationWithProviderGuard(params: {
     };
   }
 
-  if (!eligibility.ipoFeasibility.canExecuteAutomatedPanLookup || application.status !== 'APPLIED') {
+  if (
+    !eligibility.ipoFeasibility.canExecuteAutomatedPanLookup ||
+    application.status !== 'APPLIED'
+  ) {
     const blockedResult: AllotmentLookupResult = {
       outcome: 'FEASIBILITY_BLOCKED',
       verifiedStatus: null,
@@ -200,7 +197,9 @@ export async function verifyApplicationWithProviderGuard(params: {
 
   await recordAuditLog({
     adminId: params.actorId,
-    action: statusUpdated ? 'ALLOTMENT_VERIFIED_STATUS_UPDATED' : 'ALLOTMENT_CHECK_RETAINED_APPLIED',
+    action: statusUpdated
+      ? 'ALLOTMENT_VERIFIED_STATUS_UPDATED'
+      : 'ALLOTMENT_CHECK_RETAINED_APPLIED',
     entityType: 'ALLOTMENT_CHECK',
     entityId: application._id,
     previousValues: { status: previousStatus, panMasked: panMaskedForAudit },

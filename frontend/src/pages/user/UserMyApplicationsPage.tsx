@@ -75,12 +75,29 @@ export function UserMyApplicationsPage() {
 
   const consentsQuery = useQuery({
     queryKey: ['user', 'allotment-consents', { ipoId: ipoIdParam }],
-    queryFn: () =>
-      fetchUserAllotmentConsents({
+    queryFn: async () => {
+      const first = await fetchUserAllotmentConsents({
         page: 1,
         limit: 100,
         ipoId: ipoIdParam,
-      }),
+      });
+      if (first.pagination.totalPages <= 1) {
+        return first;
+      }
+      const remainingPages = await Promise.all(
+        Array.from({ length: first.pagination.totalPages - 1 }, (_, i) =>
+          fetchUserAllotmentConsents({
+            page: i + 2,
+            limit: 100,
+            ipoId: ipoIdParam,
+          }),
+        ),
+      );
+      return {
+        items: [first.items, ...remainingPages.map((r) => r.items)].flat(),
+        pagination: first.pagination,
+      };
+    },
   });
 
   const consentByAppId = useMemo(() => {

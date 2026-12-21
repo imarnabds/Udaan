@@ -86,9 +86,9 @@ export function UserMyRequestsPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">All Statuses</SelectItem>
-              <SelectItem value="PENDING">PENDING</SelectItem>
-              <SelectItem value="APPROVED">APPROVED</SelectItem>
-              <SelectItem value="REJECTED">REJECTED</SelectItem>
+              <SelectItem value="PENDING">Pending</SelectItem>
+              <SelectItem value="APPROVED">Approved</SelectItem>
+              <SelectItem value="REJECTED">Rejected</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -97,7 +97,9 @@ export function UserMyRequestsPage() {
           {isError ? (
             <div className="p-4">
               <ErrorState
-                message={error instanceof Error ? error.message : 'Unable to load your IPO requests.'}
+                message={
+                  error instanceof Error ? error.message : 'Unable to load your IPO requests.'
+                }
                 onRetry={() => void refetch()}
               />
             </div>

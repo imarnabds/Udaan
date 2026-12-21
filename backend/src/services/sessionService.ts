@@ -248,9 +248,7 @@ export async function revokeUserSessions(
   userId: mongoose.Types.ObjectId | string,
   exceptSessionId?: mongoose.Types.ObjectId | string,
 ): Promise<string[]> {
-  const filter = exceptSessionId
-    ? { userId, _id: { $ne: exceptSessionId } }
-    : { userId };
+  const filter = exceptSessionId ? { userId, _id: { $ne: exceptSessionId } } : { userId };
   const sessions = await Session.find(filter).select('_id').lean();
   if (sessions.length === 0) {
     return [];

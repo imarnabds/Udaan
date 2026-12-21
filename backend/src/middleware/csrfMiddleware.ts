@@ -48,11 +48,7 @@ function isOriginAllowed(originHeader: string, allowedOrigin: string): boolean {
   }
 }
 
-export async function verifyCsrf(
-  req: Request,
-  _res: Response,
-  next: NextFunction,
-): Promise<void> {
+export async function verifyCsrf(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
     if (SAFE_METHODS.has(req.method.toUpperCase())) {
       return next();
@@ -86,7 +82,10 @@ export async function verifyCsrf(
 
     const rawPath = (req.originalUrl.split('?')[0] ?? '').replace(/\/+$/, '') || '/';
     const requestPath = rawPath.toLowerCase();
-    if (req.method.toUpperCase() === 'POST' && LOGIN_CSRF_EXEMPT_IF_TRUSTED_ORIGIN.has(requestPath)) {
+    if (
+      req.method.toUpperCase() === 'POST' &&
+      LOGIN_CSRF_EXEMPT_IF_TRUSTED_ORIGIN.has(requestPath)
+    ) {
       // Browsers authenticating from the trusted first-party frontend send a validated Origin/Referer.
       if (hasOrigin || hasReferer) {
         return next();

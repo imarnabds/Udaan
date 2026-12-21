@@ -1,52 +1,43 @@
 # Testing & Verification Report
 
-All automated tests were executed locally against real MongoDB 8.3 databases (`ipo_management_test` for backend integration suites and `ipo_management_e2e` for full-stack Playwright E2E) with zero mocked database or socket layers.
+All automated tests run against real MongoDB databases (`ipo_management_test` for backend integration suites and `ipo_management_e2e` for full-stack Playwright E2E) with zero mocked database or socket layers.
 
 ---
 
 ## 1. Backend Automated Tests (Vitest + Supertest + Socket.IO Client)
 
-Command: `npm run test:backend`
-Result: **4 passed (4 test files), 10 passed (10 tests)** in `12.71s`.
+Command: `npm run test:backend`  
+Result: **7 passed (7 test files), 26 passed (26 tests)**.
 
-| Test File | Tests | Outcome | Scope Verified |
-|---|---:|---|---|
-| [auth.test.ts](../backend/tests/auth.test.ts) | 4 | Passed (`881ms`) | Admin seeding with Argon2id hash (non-plaintext), forced first-login password change blocking `/api/admin/*` until rotated, generic login error messages, deactivated user rejection (`403`), expired session rejection (`401`), explicit logout session revocation, CSRF missing-token rejection (`403`), and login rate limiting (`429`) |
-| [rbacAndIsolation.test.ts](../backend/tests/rbacAndIsolation.test.ts) | 2 | Passed (`735ms`) | Strict isolation of applications, IPO requests, and UPI-only sensitive reveal (`GET /api/user/applications/:id/sensitive`) across Abhay, Ashutosh, and Raushan; ignored client `userId` query overrides; direct URL ID cross-user access blocked (`404`); dynamic `/api/user/ipos` filtering; regular users blocked (`403`) from all admin routes and IPO price edits; complete omission of `pan`/`panMasked`/`panEncrypted` from all user API DTOs while Admin retains PAN visibility; `DRAFT` IPO price hidden from regular users |
-| [adminAndIntegrity.test.ts](../backend/tests/adminAndIntegrity.test.ts) | 2 | Passed (`1429ms`) | Draft vs Published IPO visibility (`DRAFT` hidden from users, historical records retained on unpublish), IPO `ipoPrice` positive validation (rejecting `0`, negative, non-numeric, empty/null), Admin price updates, legacy null-price backward compatibility, IPO request approval/rejection workflow, applicant entry gated by `IPO_REQUEST_NOT_APPROVED`, independent storage of `X`/`Y`/`Z` applicants under `(Ashutosh, Atomberg IPO)`, AES-256-GCM encryption at rest verified directly in MongoDB, `409 DUPLICATE_APPLICANT` conflict within same `(userId, ipoId)` while permitting same PAN across different IPOs or after soft-delete, re-request rejection limits, soft deletion, and sanitized audit history |
-| [realtime.test.ts](../backend/tests/realtime.test.ts) | 2 | Passed (`1198ms`) | Rejection of unauthenticated Socket.IO connections, rejection of forged client room join attempts (`FORBIDDEN_ROOM_ACTION`), exclusive delivery of `ipo:published`, `ipo:unpublished`, `ipo:request:created`, `ipo:request:updated`, `application:created`, `application:updated`, `application:deleted`, and `notification:new` across Arnab, Ashutosh, Abhay, and Raushan with zero cross-user leakage, zero PAN leakage in socket payloads, concurrent updates consistency, and offline recovery via MongoDB |
+| Test File | Tests | Scope Verified |
+|---|---:|---|
+| [health.test.ts](../backend/tests/health.test.ts) | 3 | `/api/health` readiness (`200 ok` / `503 degraded`), `HEAD` probes, `private, no-store, max-age=0` + `Pragma: no-cache`, isolated health rate limiter, zero secret/DB-internal leakage |
+| [auth.test.ts](../backend/tests/auth.test.ts) | 11 | Argon2id seeding, forced first-login password change, generic errors, deactivated user block, session expiry/revocation, CSRF enforcement, explicit Origin/Referer & pre-login signed CSRF login policy, `no-store` + `Vary` auth headers, safe `proxyTrust` CIDR/edge-secret handling, socketToken REST rejection, and `/api/health` rate-limit isolation |
+| [rbacAndIsolation.test.ts](../backend/tests/rbacAndIsolation.test.ts) | 2 | Strict cross-user isolation across Abhay, Ashutosh, and Raushan; ignored client `userId` overrides; `403` admin guards; complete omission of `pan`/`panMasked`/`panEncrypted` from all `/api/user/*` responses; UPI-only reveal |
+| [adminAndIntegrity.test.ts](../backend/tests/adminAndIntegrity.test.ts) | 2 | Draft vs Published IPO visibility, positive `ipoPrice` validation, approval-gated applicant entry, AES-256-GCM encryption at rest, duplicate PAN detection (`409 DUPLICATE_APPLICANT`), re-request limits, soft delete, sanitized audit history |
+| [realtime.test.ts](../backend/tests/realtime.test.ts) | 4 | Unauthenticated rejection, forged room-join rejection (`FORBIDDEN_ROOM_ACTION`), isolated real-time events across Arnab/Ashutosh/Abhay/Raushan, zero PAN leakage in sockets, offline recovery, and immediate eviction of open cookie & `socketToken` connections on logout, password change, revocation, expiry, and DB deletion |
+| [allotmentConsentAndFeasibility.test.ts](../backend/tests/allotmentConsentAndFeasibility.test.ts) | 2 | Dual-gate consent (User Gate 1 + Admin Gate 2), user isolation, strict PAN omission, PAN-update consent reset, provider feasibility blockers, retaining `APPLIED` on failed/unpublished/ambiguous checks |
+| [allotmentImportAndScheduler.test.ts](../backend/tests/allotmentImportAndScheduler.test.ts) | 2 | CSV & ExcelJS XLSX import, preview/apply modes, formula-injection neutralization, conflict detection, fallback Name/UPI review queue, scheduled verification sweep with dual consent |
 
 ---
 
 ## 2. Full-Stack End-to-End Tests (Playwright + Chrome)
 
-Command: `npm run test:e2e` (orchestrated via [run-e2e.mjs](../scripts/run-e2e.mjs))
-Result: **2 passed (2 multi-context E2E suites)** in `47.2s` (`0` console/page/404 errors).
+Command: `npm run test:e2e` (orchestrated via [run-e2e.mjs](../scripts/run-e2e.mjs))  
+Result: **5 passed (5 multi-context E2E suites)** (`0` console/page/404 errors).
 
 Scenarios verified in [portal.spec.ts](../frontend/tests/e2e/portal.spec.ts):
 
-### Test 1 (`23.6s`): Two-Stage Business Workflow, PAN Restriction, IPO Pricing & Real-Time Isolation
-1. Invalid login rejected + seeded admin `arnab` first login forced password rotation.
-2. Admin creates `Ashutosh`, `Abhay`, and `Raushan` accounts via User Management UI.
-3. Admin creates `Atomberg IPO` as `DRAFT` with `IPO Price` (`₹1,450`) -> hidden from Ashutosh -> Admin clicks `Publish` -> Ashutosh's `Available IPOs` updates live with formatted `₹1,450` pricing, and Ashutosh inspects read-only `IPO Details` modal.
-4. Ashutosh requests `Atomberg IPO` -> duplicate pending request blocked -> Admin approves -> Ashutosh's `My IPO Requests` updates live to `APPROVED` with `₹1,450`.
-5. Admin selects `Ashutosh` -> selects approved `Atomberg IPO` -> enters applicants `X` (`x@okaxis`, `ABCDE1234F`, `APPLIED`), `Y` (`y@okhdfcbank`, `FGHIJ5678K`, `ALLOTTED`), `Z` (`z@oksbi`, `LMNOP1234Q`, `NOT_ALLOTTED`), and verifies Admin `Reveal` & Edit modal display full PAN `ABCDE1234F`.
-6. Ashutosh receives `X`, `Y`, `Z` live with masked UPI, **no PAN column or PAN strings anywhere in UI or `/api/user/*` JSON payloads**, zero `Add Applicant`/`Edit`/`Delete` controls, verified read-only `Reveal` returning UPI only, while `Abhay` sees zero records.
-7. Admin clicks inline `Allotted` status button beside `X` (`Ashutosh` updates live), soft-deletes `Z` (disappears live), and Activity Logs retain masked audit history.
-
-### Test 2 (`21.6s`): Udaan Branding, Completely Hidden Sidebar, Bird-Checkmark Toggle, Settings Cleanup & Themes
-1. Verifies `Udaan | Investor Workspace` browser title, Udaan brand signature across login/header/sidebar, custom multi-path bird-checkmark SVG emblem, and removal of all legacy `IPO Portal` / `IPO Management Portal` branding.
-2. Verifies Desktop (`1280x720`) sidebar starts completely hidden (`0px` width, `0px` border, `data-expanded="false"`, aria-hidden & inert, with only the fixed top-left Udaan bird-checkmark button visible), automatically expands (`>= 258px`, `data-expanded="true"`) when hovering either the bird toggle button or the left-edge activation strip (`x = 6px`), dynamically resizes `<main>` cleanly without horizontal overflow, stays expanded flicker-free when moving across nav items, and collapses back to `0px` cleanly when pointer leaves.
-3. Verifies Desktop click toggle on the bird button opens & pins the sidebar open even after pointer moves onto `<main>`, and clicking it again closes the sidebar on demand.
-4. Verifies Tablet (`900x768`) expand/collapse toggle via the same Udaan bird-checkmark button.
-5. Verifies Mobile (`390x844`) Udaan bird-checkmark button toggles slide-out drawer open on 1st tap (locking background scroll) and closes smoothly on 2nd tap (unlocking scroll), plus `Escape` key, outside backdrop tap, and nav link click closing under reduced motion with zero horizontal overflow.
-6. Verifies the **Appearance & Display Mode** section, theme cards (`Light Mode`, `Dark Mode`, `System Default`), and `Persisted locally` badge are completely removed from `/admin/settings` and `/profile` with tight natural layout spacing (`< 120px` below header), while the header theme toggle switches Light (`#F5F1E8` / `#14251F`) and Dark (`#111A17` / `#0D1512`) modes across all 7 Admin routes & all 6 User routes, and persists across reloads and logout/login.
+1. Two-stage IPO publish, user request, approval, `X`/`Y`/`Z` entry, inline 3-button status updates, read-only UPI reveal, soft-delete, audit logs, PAN exclusion & real-time sync.
+2. Udaan branding, bird-checkmark SVG emblem, 0px hidden auto-expanding desktop sidebar, click-pin toggle, tablet/mobile drawer, settings cleanup, Light/Dark themes & persistence, browser back/forward navigation.
+3. Automated allotment dual-gate consent, KFintech feasibility blockers, mock registrar switch, CSV auto-apply import, guarded provider sweep, Socket.IO sync & strict PAN exclusion.
+4. New/reset user mandatory first-login password change surviving reloads, multiple tabs, CSRF rotation recovery (`?rotate=true`), CSRF-protected logout & re-login.
+5. Second browser tab live WebSocket disconnects immediately on logout and admin password reset; auth GETs enforce `private, no-store, max-age=0`, `Pragma: no-cache`, and `Vary` headers.
 
 ---
 
-## 3. Static Analysis & Production Build Checks
+## 3. Static Analysis, Formatting & Build Checks
 
-| Check | Command | Outcome |
-|---|---|---|
-| Linting | `npm run lint` | Passed (`0` errors, `0` warnings across backend and frontend) |
-| TypeScript & Bundle Build | `npm run build` | Passed (`tsc -p tsconfig.json`, `tsc -b`, and `vite build`, `✓ 2281 modules transformed`, `✓ built in 8.56s`) |
+- `npm run lint`: Passed (`0` errors, `0` warnings across backend & frontend)
+- `npm run format:check`: Passed (Prettier clean across `backend/src/**/*.ts` and `frontend/src/**/*.{ts,tsx}`)
+- `npm run build`: Passed (`tsc -p tsconfig.json`, `tsc -b`, and `vite build` with route-level code splitting)

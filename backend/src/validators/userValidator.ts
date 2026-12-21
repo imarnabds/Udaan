@@ -13,7 +13,11 @@ const usernameSchema = z
   );
 
 const optionalEmailSchema = z
-  .union([z.string().trim().toLowerCase().email('Invalid email address').max(160), z.literal(''), z.null()])
+  .union([
+    z.string().trim().toLowerCase().email('Invalid email address').max(160),
+    z.literal(''),
+    z.null(),
+  ])
   .optional()
   .transform((val) => {
     if (!val) return undefined;

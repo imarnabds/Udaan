@@ -11,7 +11,8 @@ export class ApiError extends Error {
   }
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const API_BASE =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
 let memoryCsrfToken: string | null = null;
 let inFlightCsrfPromise: Promise<string | null> | null = null;
@@ -27,9 +28,7 @@ export function setUnauthorizedHandler(handler: () => void): void {
 
 function readCsrfCookie(): string | null {
   if (typeof document === 'undefined') return null;
-  const match = document.cookie
-    .split('; ')
-    .find((row) => row.startsWith('XSRF-TOKEN='));
+  const match = document.cookie.split('; ').find((row) => row.startsWith('XSRF-TOKEN='));
   if (!match) return null;
   return decodeURIComponent(match.split('=')[1] ?? '');
 }
@@ -143,7 +142,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   return payload.data as T;
 }
 
-export function buildQueryString(params: Record<string, string | number | boolean | undefined>): string {
+export function buildQueryString(
+  params: Record<string, string | number | boolean | undefined>,
+): string {
   const searchParams = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== '') {

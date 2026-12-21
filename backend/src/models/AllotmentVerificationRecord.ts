@@ -4,18 +4,9 @@ import type { RegistrarCode } from './Ipo.js';
 
 export type VerificationSourceType = 'MOCK_PROVIDER' | 'OFFICIAL_API' | 'CSV_XLSX_IMPORT';
 export type VerificationMatchType =
-  | 'EXACT_PAN'
-  | 'NAME_AND_UPI'
-  | 'NAME_ONLY'
-  | 'UNMATCHED'
-  | 'AMBIGUOUS'
-  | 'PROVIDER_LOOKUP';
+  'EXACT_PAN' | 'NAME_AND_UPI' | 'NAME_ONLY' | 'UNMATCHED' | 'AMBIGUOUS' | 'PROVIDER_LOOKUP';
 export type VerificationReviewState =
-  | 'AUTO_APPLIED'
-  | 'PENDING_REVIEW'
-  | 'APPROVED_AND_APPLIED'
-  | 'RETRY_SCHEDULED'
-  | 'DISMISSED';
+  'AUTO_APPLIED' | 'PENDING_REVIEW' | 'APPROVED_AND_APPLIED' | 'RETRY_SCHEDULED' | 'DISMISSED';
 
 export type ReportedAllotmentOutcome =
   | 'ALLOTTED'
@@ -171,7 +162,13 @@ const allotmentVerificationRecordSchema = new Schema<IAllotmentVerificationRecor
     },
     reviewState: {
       type: String,
-      enum: ['AUTO_APPLIED', 'PENDING_REVIEW', 'APPROVED_AND_APPLIED', 'RETRY_SCHEDULED', 'DISMISSED'],
+      enum: [
+        'AUTO_APPLIED',
+        'PENDING_REVIEW',
+        'APPROVED_AND_APPLIED',
+        'RETRY_SCHEDULED',
+        'DISMISSED',
+      ],
       required: true,
       default: 'PENDING_REVIEW',
     },

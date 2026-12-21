@@ -60,10 +60,8 @@ export function UdaanLogo({
 }: UdaanLogoProps) {
   const shouldShowText = showText ?? variant !== 'icon';
 
-  const boxSize =
-    size === 'lg' ? 'h-10 w-10' : size === 'sm' ? 'h-8 w-8' : 'h-9 w-9';
-  const svgSize =
-    size === 'lg' ? 'h-6 w-6' : size === 'sm' ? 'h-5 w-5' : 'h-5 w-5';
+  const boxSize = size === 'lg' ? 'h-10 w-10' : size === 'sm' ? 'h-8 w-8' : 'h-9 w-9';
+  const svgSize = size === 'lg' ? 'h-6 w-6' : size === 'sm' ? 'h-5 w-5' : 'h-5 w-5';
 
   return (
     <div className={cn('inline-flex min-w-0 items-center gap-2.5', className)}>

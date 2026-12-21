@@ -133,7 +133,9 @@ export function assessApplicationVerificationEligibility(params: {
     blockReasons.push(`User authorization gate is "${userGateStatus}" (requires GRANTED).`);
   }
   if (adminGateStatus !== 'VERIFIED') {
-    blockReasons.push(`Admin PAN-holder verification gate is "${adminGateStatus}" (requires VERIFIED).`);
+    blockReasons.push(
+      `Admin PAN-holder verification gate is "${adminGateStatus}" (requires VERIFIED).`,
+    );
   }
   if (!ipoFeasibility.canExecuteAutomatedPanLookup) {
     for (const blocker of ipoFeasibility.blockers) {

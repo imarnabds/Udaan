@@ -49,7 +49,7 @@ export function AllotmentImportTab({
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadIpoId, setUploadIpoId] = useState<string>(
-    selectedIpoId !== 'ALL' ? selectedIpoId : ipos[0]?.id ?? '',
+    selectedIpoId !== 'ALL' ? selectedIpoId : (ipos[0]?.id ?? ''),
   );
   const [sourceRegistrar, setSourceRegistrar] = useState<RegistrarCode>('KFINTECH');
   const [applyMode, setApplyMode] = useState<'PREVIEW' | 'APPLY_EXACT_MATCHES'>('PREVIEW');
@@ -186,9 +186,7 @@ export function AllotmentImportTab({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="PREVIEW">Preview &amp; Stage Matches Only</SelectItem>
-                <SelectItem value="APPLY_EXACT_MATCHES">
-                  Auto-Apply Exact PAN Matches
-                </SelectItem>
+                <SelectItem value="APPLY_EXACT_MATCHES">Auto-Apply Exact PAN Matches</SelectItem>
               </SelectContent>
             </Select>
           </div>

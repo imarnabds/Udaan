@@ -50,11 +50,7 @@ import {
   updateUserController,
   updateUserStatusController,
 } from '../controllers/adminUserController.js';
-import {
-  authenticate,
-  requirePasswordChanged,
-  requireRole,
-} from '../middleware/authMiddleware.js';
+import { authenticate, requirePasswordChanged, requireRole } from '../middleware/authMiddleware.js';
 import { validateRequest } from '../middleware/validate.js';
 import {
   adminConsentVerifySchema,
@@ -233,11 +229,7 @@ export function createAdminRouter(): Router {
     validateRequest({ body: seedMockAllotmentFixturesSchema }),
     seedMockFixturesController,
   );
-  router.post(
-    '/allotment/import',
-    uploadReportMiddleware,
-    importAllotmentReportController,
-  );
+  router.post('/allotment/import', uploadReportMiddleware, importAllotmentReportController);
   router.post(
     '/allotment/batches/:id/apply-exact',
     validateRequest({ params: idParamsSchema }),

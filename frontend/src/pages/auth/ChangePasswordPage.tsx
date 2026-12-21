@@ -48,9 +48,7 @@ export function ChangePasswordPage() {
               <h1 className="text-sm font-semibold tracking-tight text-sidebar-foreground">
                 Password Update Required
               </h1>
-              <p className="text-xs text-sidebar-muted">
-                Udaan &middot; @{user.username}
-              </p>
+              <p className="text-xs text-sidebar-muted">Udaan &middot; @{user.username}</p>
             </div>
           </div>
           <Button

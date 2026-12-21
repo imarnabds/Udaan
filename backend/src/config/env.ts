@@ -2,10 +2,7 @@ import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import {
-  type ProxyTrustMode,
-  validateTrustedProxyEntries,
-} from '../middleware/proxyTrust.js';
+import { type ProxyTrustMode, validateTrustedProxyEntries } from '../middleware/proxyTrust.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,7 +24,8 @@ const hexOrBase64KeySchema = z
     if (keyBuffer.length !== 32) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: 'DATA_ENCRYPTION_KEY must decode to exactly 32 bytes (64 hex chars or 44-char base64)',
+        message:
+          'DATA_ENCRYPTION_KEY must decode to exactly 32 bytes (64 hex chars or 44-char base64)',
       });
       return z.NEVER;
     }
@@ -56,10 +54,7 @@ const envSchema = z.object({
     .default('http://localhost:5173')
     .transform((val) => new URL(val).origin),
   MONGODB_URI: z.string().trim().min(1, 'MONGODB_URI is required'),
-  SESSION_SECRET: z
-    .string()
-    .trim()
-    .min(32, 'SESSION_SECRET must be at least 32 characters long'),
+  SESSION_SECRET: z.string().trim().min(32, 'SESSION_SECRET must be at least 32 characters long'),
   DATA_ENCRYPTION_KEY: hexOrBase64KeySchema,
   ADMIN_USERNAME: z.string().trim().toLowerCase().min(2).default('arnab'),
   ADMIN_NAME: z.string().trim().min(2).default('Arnab'),
@@ -71,7 +66,12 @@ const envSchema = z.object({
   ALLOTMENT_MOCK_PROVIDER_ENABLED: booleanEnvSchema(true),
   ALLOTMENT_EXTERNAL_PROVIDERS_ENABLED: booleanEnvSchema(false),
   ALLOTMENT_SCHEDULER_ENABLED: booleanEnvSchema(false),
-  ALLOTMENT_SCHEDULER_INTERVAL_MS: z.coerce.number().int().min(5000).max(86_400_000).default(300_000),
+  ALLOTMENT_SCHEDULER_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(5000)
+    .max(86_400_000)
+    .default(300_000),
   COOKIE_SAME_SITE: z.enum(['lax', 'none']).optional(),
   TRUST_PROXY_MODE: z.enum(['none', 'render', 'trusted_ips']).optional(),
   TRUSTED_PROXY_IPS: z

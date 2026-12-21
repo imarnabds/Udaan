@@ -75,8 +75,7 @@ export function UserAvailableIposPage() {
     const q = search.trim().toLowerCase();
     if (!q) return items;
     return items.filter(
-      (ipo) =>
-        ipo.ipoName.toLowerCase().includes(q) || ipo.companyName.toLowerCase().includes(q),
+      (ipo) => ipo.ipoName.toLowerCase().includes(q) || ipo.companyName.toLowerCase().includes(q),
     );
   }, [data, search]);
 
@@ -106,7 +105,9 @@ export function UserAvailableIposPage() {
           </div>
           <div className="text-xs text-muted-foreground">
             Showing{' '}
-            <span className="font-semibold tabular-nums text-foreground">{filteredIpos.length}</span>{' '}
+            <span className="font-semibold tabular-nums text-foreground">
+              {filteredIpos.length}
+            </span>{' '}
             published IPO{filteredIpos.length === 1 ? '' : 's'}
           </div>
         </div>
@@ -314,10 +315,7 @@ export function UserAvailableIposPage() {
       </Dialog>
 
       {/* Request Confirmation Dialog */}
-      <AlertDialog
-        open={Boolean(confirmIpo)}
-        onOpenChange={(open) => !open && setConfirmIpo(null)}
-      >
+      <AlertDialog open={Boolean(confirmIpo)} onOpenChange={(open) => !open && setConfirmIpo(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Confirm IPO Application Request</AlertDialogTitle>

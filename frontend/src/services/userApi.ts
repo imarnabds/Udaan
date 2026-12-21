@@ -15,9 +15,7 @@ import type {
 import { apiRequest, buildQueryString } from './api';
 
 export function fetchUserDashboard(ipoId?: string): Promise<UserDashboardData> {
-  return apiRequest<UserDashboardData>(
-    `/api/user/dashboard${buildQueryString({ ipoId })}`,
-  );
+  return apiRequest<UserDashboardData>(`/api/user/dashboard${buildQueryString({ ipoId })}`);
 }
 
 export function fetchUserAvailableIpos(): Promise<{ ipos: AvailableIpoDto[] }> {

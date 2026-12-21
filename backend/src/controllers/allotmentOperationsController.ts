@@ -1,17 +1,12 @@
 import type { Request, Response } from 'express';
 import multer from 'multer';
-import {
-  AllotmentCheckRun,
-} from '../models/AllotmentCheckRun.js';
-import {
-  AllotmentImportBatch,
-  type ImportBatchApplyMode,
-} from '../models/AllotmentImportBatch.js';
+import { AllotmentCheckRun } from '../models/AllotmentCheckRun.js';
+import { AllotmentImportBatch, type ImportBatchApplyMode } from '../models/AllotmentImportBatch.js';
 import {
   AllotmentVerificationRecord,
   type VerificationReviewState,
 } from '../models/AllotmentVerificationRecord.js';
-import type { ApplicationStatus } from '../models/Application.js';
+import { Application, type ApplicationStatus } from '../models/Application.js';
 import type { RegistrarCode } from '../models/Ipo.js';
 import { verifyApplicationWithProviderGuard } from '../services/allotment/allotmentProviderExecutor.js';
 import {
@@ -20,8 +15,11 @@ import {
 } from '../services/allotment/allotmentScheduler.js';
 import {
   importOfficialAllotmentReport,
+  refreshImportBatchSummary,
   resolveVerificationRecord,
 } from '../services/allotment/matchingEngine.js';
+import { recordAuditLog } from '../services/auditService.js';
+import { decryptSensitiveField, maskPan } from '../services/encryptionService.js';
 import {
   toAllotmentCheckRunDto,
   toAllotmentImportBatchDto,
@@ -41,7 +39,13 @@ const upload = multer({
   fileFilter: (_req, file, cb) => {
     const lower = file.originalname.trim().toLowerCase();
     if (!lower.endsWith('.csv') && !lower.endsWith('.xlsx')) {
-      cb(new BadRequestError('Only .csv and .xlsx files are accepted', undefined, 'UNSUPPORTED_FILE_TYPE'));
+      cb(
+        new BadRequestError(
+          'Only .csv and .xlsx files are accepted',
+          undefined,
+          'UNSUPPORTED_FILE_TYPE',
+        ),
+      );
       return;
     }
     cb(null, true);
@@ -50,13 +54,14 @@ const upload = multer({
 
 export const uploadReportMiddleware = upload.single('reportFile');
 
-export async function importAllotmentReportController(
-  req: Request,
-  res: Response,
-): Promise<void> {
+export async function importAllotmentReportController(req: Request, res: Response): Promise<void> {
   const adminId = req.auth!.user._id;
   if (!req.file) {
-    throw new BadRequestError('Please upload a .csv or .xlsx allotment report file', undefined, 'MISSING_FILE');
+    throw new BadRequestError(
+      'Please upload a .csv or .xlsx allotment report file',
+      undefined,
+      'MISSING_FILE',
+    );
   }
 
   const parsedBody = importReportBodySchema.safeParse(req.body);
@@ -112,34 +117,100 @@ export async function applyImportBatchExactMatchesController(
     matchType: 'EXACT_PAN',
     reviewState: 'PENDING_REVIEW',
     reportedOutcome: { $in: ['ALLOTTED', 'NOT_ALLOTTED'] },
-  });
+  }).sort({ rowNumber: 1, createdAt: 1 });
 
   let appliedCount = 0;
-  for (const record of pendingExactRecords) {
-    await resolveVerificationRecord({
-      recordId: record._id.toString(),
-      adminId,
-      action: 'APPROVE_AND_APPLY',
-      targetStatus: record.reportedOutcome as Extract<ApplicationStatus, 'ALLOTTED' | 'NOT_ALLOTTED'>,
-      remarks: 'Approved via batch exact-match apply',
-    });
-    appliedCount += 1;
+  let skippedCount = 0;
+  const processedAppIds = new Set<string>();
+
+  try {
+    for (const record of pendingExactRecords) {
+      const appIdStr = record.applicationId?.toString();
+      if (!appIdStr) {
+        await resolveVerificationRecord({
+          recordId: record._id.toString(),
+          adminId,
+          action: 'DISMISS',
+          remarks: 'Skipped during batch exact-match apply: missing linked application',
+        });
+        skippedCount += 1;
+        continue;
+      }
+
+      if (processedAppIds.has(appIdStr)) {
+        await resolveVerificationRecord({
+          recordId: record._id.toString(),
+          adminId,
+          action: 'DISMISS',
+          remarks: 'Skipped duplicate exact-PAN row in same import batch',
+        });
+        skippedCount += 1;
+        continue;
+      }
+
+      const app = await Application.findById(appIdStr).select('status isDeleted').lean();
+      if (!app || app.isDeleted) {
+        await resolveVerificationRecord({
+          recordId: record._id.toString(),
+          adminId,
+          action: 'DISMISS',
+          remarks: 'Skipped during batch apply: application was deleted',
+        });
+        skippedCount += 1;
+        continue;
+      }
+
+      if (app.status !== 'APPLIED') {
+        await resolveVerificationRecord({
+          recordId: record._id.toString(),
+          adminId,
+          action: 'DISMISS',
+          remarks: `Skipped during batch apply: application already has status "${app.status}"`,
+        });
+        skippedCount += 1;
+        continue;
+      }
+
+      await resolveVerificationRecord({
+        recordId: record._id.toString(),
+        adminId,
+        action: 'APPROVE_AND_APPLY',
+        targetStatus: record.reportedOutcome as Extract<
+          ApplicationStatus,
+          'ALLOTTED' | 'NOT_ALLOTTED'
+        >,
+        remarks: 'Approved via batch exact-match apply',
+      });
+      processedAppIds.add(appIdStr);
+      appliedCount += 1;
+    }
+  } finally {
+    await refreshImportBatchSummary(batch._id, 'APPLY_EXACT_MATCHES');
   }
 
-  const remainingReview = await AllotmentVerificationRecord.countDocuments({
-    batchId: batch._id,
-    reviewState: 'PENDING_REVIEW',
+  const refreshedBatch =
+    (await AllotmentImportBatch.findById(batch._id).populate('ipoId', 'ipoName companyName')) ??
+    batch;
+
+  await recordAuditLog({
+    adminId,
+    action: 'APPLY_IMPORT_BATCH_EXACT_MATCHES',
+    entityType: 'ALLOTMENT_IMPORT',
+    entityId: refreshedBatch._id,
+    previousValues: null,
+    newValues: {
+      batchId: refreshedBatch._id.toString(),
+      appliedCount,
+      skippedCount,
+      status: refreshedBatch.status,
+      summary: refreshedBatch.summary,
+    },
   });
 
-  batch.summary.appliedCount += appliedCount;
-  batch.summary.pendingReviewCount = remainingReview;
-  batch.applyMode = 'APPLY_EXACT_MATCHES';
-  batch.status = remainingReview > 0 ? 'PARTIAL_REVIEW' : 'APPLIED';
-  await batch.save();
-
   sendSuccess(res, {
-    batch: toAllotmentImportBatchDto(batch),
+    batch: toAllotmentImportBatchDto(refreshedBatch),
     appliedCount,
+    skippedCount,
   });
 }
 
@@ -197,7 +268,11 @@ export async function listVerificationRecordsController(
   }
   if (search) {
     const regex = new RegExp(escapeRegex(search), 'i');
-    filter.$or = [{ applicantNameSnapshot: regex }, { remarks: regex }, { externalReference: regex }];
+    filter.$or = [
+      { applicantNameSnapshot: regex },
+      { remarks: regex },
+      { externalReference: regex },
+    ];
   }
 
   const skip = (page - 1) * limit;
@@ -309,6 +384,51 @@ export async function triggerSingleApplicationCheckController(
     trigger: 'MANUAL_ADMIN',
   });
 
+  let verificationRecord = null;
+  if (execRes.executedProvider) {
+    let reviewState: VerificationReviewState = 'PENDING_REVIEW';
+    let nextRetryAt: Date | null = null;
+    if (
+      execRes.statusUpdated &&
+      (execRes.nextStatus === 'ALLOTTED' || execRes.nextStatus === 'NOT_ALLOTTED')
+    ) {
+      reviewState = 'AUTO_APPLIED';
+    } else if (execRes.result.shouldRetry && !execRes.result.requiresAdminReview) {
+      reviewState = 'RETRY_SCHEDULED';
+      nextRetryAt = new Date(Date.now() + 15 * 60 * 1000);
+    }
+
+    const app = execRes.application;
+    const ipoId = (app.ipoId as { _id?: typeof app.ipoId })._id ?? app.ipoId;
+    const userId = (app.userId as { _id?: typeof app.userId })._id ?? app.userId;
+    const panMasked = maskPan(decryptSensitiveField(app.panEncrypted));
+
+    const createdRecord = await AllotmentVerificationRecord.create({
+      ipoId,
+      applicationId: app._id,
+      userId,
+      sourceType: execRes.result.mechanism === 'MOCK_SYNTHETIC' ? 'MOCK_PROVIDER' : 'OFFICIAL_API',
+      providerCode: execRes.result.providerCode,
+      applicantNameSnapshot: app.applicantName,
+      panMasked,
+      externalReference: execRes.result.externalReference,
+      matchType: 'PROVIDER_LOOKUP',
+      confidence: execRes.statusUpdated ? 1.0 : 0.5,
+      reportedOutcome: execRes.result.outcome,
+      allottedUnits: execRes.result.allottedUnits,
+      previousApplicationStatus: execRes.previousStatus,
+      appliedStatus: execRes.statusUpdated ? execRes.nextStatus : null,
+      dualConsentAuthorized: true,
+      reviewState,
+      retryCount: execRes.result.shouldRetry ? 1 : 0,
+      nextRetryAt,
+      remarks: execRes.result.message,
+      resolvedByAdminId: reviewState === 'AUTO_APPLIED' ? adminId : null,
+      resolvedAt: reviewState === 'AUTO_APPLIED' ? new Date() : null,
+    });
+    verificationRecord = toAllotmentVerificationRecordDto(createdRecord);
+  }
+
   sendSuccess(res, {
     executedProvider: execRes.executedProvider,
     previousStatus: execRes.previousStatus,
@@ -316,5 +436,6 @@ export async function triggerSingleApplicationCheckController(
     statusUpdated: execRes.statusUpdated,
     result: execRes.result,
     eligibility: execRes.eligibility,
+    ...(verificationRecord ? { record: verificationRecord } : {}),
   });
 }

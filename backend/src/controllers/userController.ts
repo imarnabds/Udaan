@@ -107,8 +107,7 @@ export async function getAvailableIposController(req: Request, res: Response): P
     const canRequest =
       !isClosedOrListed &&
       (requestStatus === null || (requestStatus === 'REJECTED' && rejectedCount < 2));
-    const canReRequest =
-      !isClosedOrListed && requestStatus === 'REJECTED' && rejectedCount < 2;
+    const canReRequest = !isClosedOrListed && requestStatus === 'REJECTED' && rejectedCount < 2;
 
     return {
       ...dto,
@@ -153,7 +152,10 @@ export async function listUserRequestsController(req: Request, res: Response): P
       .sort({ requestedAt: -1 })
       .skip(skip)
       .limit(limit)
-      .populate('ipoId', 'ipoName companyName ipoPrice openDate closeDate listingDate status publicationStatus isActive')
+      .populate(
+        'ipoId',
+        'ipoName companyName ipoPrice openDate closeDate listingDate status publicationStatus isActive',
+      )
       .populate('reviewedBy', 'name username'),
     IpoRequest.countDocuments(filter),
   ]);

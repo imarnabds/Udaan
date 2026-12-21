@@ -324,7 +324,15 @@ export interface AuditLogDto {
 export function toUserDto(
   user: Pick<
     IUser,
-    '_id' | 'name' | 'username' | 'email' | 'role' | 'isActive' | 'mustChangePassword' | 'createdAt' | 'updatedAt'
+    | '_id'
+    | 'name'
+    | 'username'
+    | 'email'
+    | 'role'
+    | 'isActive'
+    | 'mustChangePassword'
+    | 'createdAt'
+    | 'updatedAt'
   >,
   totalApplications?: number,
 ): UserDto {
@@ -376,7 +384,8 @@ export function toIpoDto(
     id: ipo._id.toString(),
     companyName: ipo.companyName,
     ipoName: ipo.ipoName,
-    ipoPrice: typeof ipo.ipoPrice === 'number' && Number.isFinite(ipo.ipoPrice) ? ipo.ipoPrice : null,
+    ipoPrice:
+      typeof ipo.ipoPrice === 'number' && Number.isFinite(ipo.ipoPrice) ? ipo.ipoPrice : null,
     openDate: ipo.openDate.toISOString(),
     closeDate: ipo.closeDate.toISOString(),
     listingDate: ipo.listingDate ? ipo.listingDate.toISOString() : null,
@@ -434,7 +443,11 @@ export function toIpoRequestDto(reqDoc: IIpoRequest, applicantCount?: number): I
     updatedAt: reqDoc.updatedAt.toISOString(),
   };
 
-  if (isObjectRecord(userRef) && typeof userRef.username === 'string' && typeof userRef.name === 'string') {
+  if (
+    isObjectRecord(userRef) &&
+    typeof userRef.username === 'string' &&
+    typeof userRef.name === 'string'
+  ) {
     dto.user = {
       id: userIdStr,
       name: userRef.name,
@@ -469,9 +482,12 @@ export function toIpoRequestDto(reqDoc: IIpoRequest, applicantCount?: number): I
         typeof ipoRef.ipoPrice === 'number' && Number.isFinite(ipoRef.ipoPrice)
           ? ipoRef.ipoPrice
           : null,
-      openDate: ipoRef.openDate instanceof Date ? ipoRef.openDate.toISOString() : String(ipoRef.openDate),
+      openDate:
+        ipoRef.openDate instanceof Date ? ipoRef.openDate.toISOString() : String(ipoRef.openDate),
       closeDate:
-        ipoRef.closeDate instanceof Date ? ipoRef.closeDate.toISOString() : String(ipoRef.closeDate),
+        ipoRef.closeDate instanceof Date
+          ? ipoRef.closeDate.toISOString()
+          : String(ipoRef.closeDate),
       listingDate:
         ipoRef.listingDate instanceof Date
           ? ipoRef.listingDate.toISOString()
@@ -519,7 +535,11 @@ export function toAdminApplicationDto(app: IApplication): AdminApplicationDto {
     updatedAt: app.updatedAt.toISOString(),
   };
 
-  if (isObjectRecord(userRef) && typeof userRef.username === 'string' && typeof userRef.name === 'string') {
+  if (
+    isObjectRecord(userRef) &&
+    typeof userRef.username === 'string' &&
+    typeof userRef.name === 'string'
+  ) {
     dto.user = {
       id: userIdStr,
       name: userRef.name,
@@ -616,9 +636,7 @@ export function isConsentDualAuthorized(
   consent?: Pick<IAllotmentConsent, 'userGate' | 'adminGate'> | null,
 ): boolean {
   return Boolean(
-    consent &&
-      consent.userGate.status === 'GRANTED' &&
-      consent.adminGate.status === 'VERIFIED',
+    consent && consent.userGate.status === 'GRANTED' && consent.adminGate.status === 'VERIFIED',
   );
 }
 
@@ -632,8 +650,12 @@ export function toUserAllotmentConsentDto(
   const upiPlain = decryptSensitiveField(app.upiEncrypted);
   const ipoRef = app.ipoId as unknown;
   const userRef = app.userId as unknown;
-  const userIdStr = isObjectRecord(userRef) ? String(userRef._id.toString()) : String(app.userId.toString());
-  const ipoIdStr = isObjectRecord(ipoRef) ? String(ipoRef._id.toString()) : String(app.ipoId.toString());
+  const userIdStr = isObjectRecord(userRef)
+    ? String(userRef._id.toString())
+    : String(app.userId.toString());
+  const ipoIdStr = isObjectRecord(ipoRef)
+    ? String(ipoRef._id.toString())
+    : String(app.ipoId.toString());
 
   const userGateStatus: UserConsentStatus = consent?.userGate.status ?? 'PENDING';
   const adminGateStatus: AdminConsentStatus = consent?.adminGate.status ?? 'PENDING';
@@ -689,8 +711,12 @@ export function toAdminAllotmentConsentDto(
   const upiPlain = decryptSensitiveField(app.upiEncrypted);
   const ipoRef = app.ipoId as unknown;
   const userRef = app.userId as unknown;
-  const userIdStr = isObjectRecord(userRef) ? String(userRef._id.toString()) : String(app.userId.toString());
-  const ipoIdStr = isObjectRecord(ipoRef) ? String(ipoRef._id.toString()) : String(app.ipoId.toString());
+  const userIdStr = isObjectRecord(userRef)
+    ? String(userRef._id.toString())
+    : String(app.userId.toString());
+  const ipoIdStr = isObjectRecord(ipoRef)
+    ? String(ipoRef._id.toString())
+    : String(app.ipoId.toString());
 
   const userGateStatus: UserConsentStatus = consent?.userGate.status ?? 'PENDING';
   const adminGateStatus: AdminConsentStatus = consent?.adminGate.status ?? 'PENDING';
@@ -725,7 +751,11 @@ export function toAdminAllotmentConsentDto(
     updatedAt: (consent?.updatedAt ?? app.updatedAt).toISOString(),
   };
 
-  if (isObjectRecord(userRef) && typeof userRef.username === 'string' && typeof userRef.name === 'string') {
+  if (
+    isObjectRecord(userRef) &&
+    typeof userRef.username === 'string' &&
+    typeof userRef.name === 'string'
+  ) {
     dto.user = {
       id: userIdStr,
       name: userRef.name,
@@ -752,11 +782,11 @@ export function toAdminAllotmentConsentDto(
   return dto;
 }
 
-export function toAllotmentImportBatchDto(
-  batch: IAllotmentImportBatch,
-): AllotmentImportBatchDto {
+export function toAllotmentImportBatchDto(batch: IAllotmentImportBatch): AllotmentImportBatchDto {
   const ipoRef = batch.ipoId as unknown;
-  const ipoIdStr = isObjectRecord(ipoRef) ? String(ipoRef._id.toString()) : String(batch.ipoId.toString());
+  const ipoIdStr = isObjectRecord(ipoRef)
+    ? String(ipoRef._id.toString())
+    : String(batch.ipoId.toString());
 
   const dto: AllotmentImportBatchDto = {
     id: batch._id.toString(),
@@ -793,7 +823,9 @@ export function toAllotmentVerificationRecordDto(
 ): AllotmentVerificationRecordDto {
   const ipoRef = rec.ipoId as unknown;
   const userRef = rec.userId as unknown;
-  const ipoIdStr = isObjectRecord(ipoRef) ? String(ipoRef._id.toString()) : String(rec.ipoId.toString());
+  const ipoIdStr = isObjectRecord(ipoRef)
+    ? String(ipoRef._id.toString())
+    : String(rec.ipoId.toString());
   const userIdStr = rec.userId
     ? isObjectRecord(userRef)
       ? String(userRef._id.toString())

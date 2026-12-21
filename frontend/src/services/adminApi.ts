@@ -41,9 +41,7 @@ export function fetchAdminUsers(params: {
   sortBy?: 'createdAt' | 'name' | 'username';
   sortOrder?: 'asc' | 'desc';
 }): Promise<PaginatedResponse<UserDto>> {
-  return apiRequest<PaginatedResponse<UserDto>>(
-    `/api/admin/users${buildQueryString(params)}`,
-  );
+  return apiRequest<PaginatedResponse<UserDto>>(`/api/admin/users${buildQueryString(params)}`);
 }
 
 export function fetchAdminUserSummary(userId: string): Promise<UserSummaryData> {
@@ -111,9 +109,7 @@ export function fetchAdminIpos(params: {
   sortBy?: 'createdAt' | 'openDate' | 'closeDate' | 'ipoName';
   sortOrder?: 'asc' | 'desc';
 }): Promise<PaginatedResponse<IpoDto>> {
-  return apiRequest<PaginatedResponse<IpoDto>>(
-    `/api/admin/ipos${buildQueryString(params)}`,
-  );
+  return apiRequest<PaginatedResponse<IpoDto>>(`/api/admin/ipos${buildQueryString(params)}`);
 }
 
 export function createAdminIpo(payload: {
@@ -258,12 +254,9 @@ export function updateAdminApplication(
 export function deleteAdminApplication(
   applicationId: string,
 ): Promise<{ deleted: boolean; id: string }> {
-  return apiRequest<{ deleted: boolean; id: string }>(
-    `/api/admin/applications/${applicationId}`,
-    {
-      method: 'DELETE',
-    },
-  );
+  return apiRequest<{ deleted: boolean; id: string }>(`/api/admin/applications/${applicationId}`, {
+    method: 'DELETE',
+  });
 }
 
 export function fetchAdminAuditLogs(params: {
@@ -421,10 +414,7 @@ export function resolveVerificationRecord(
   });
 }
 
-export function triggerAllotmentRun(payload: {
-  ipoId?: string;
-  forceRetry?: boolean;
-}): Promise<{
+export function triggerAllotmentRun(payload: { ipoId?: string; forceRetry?: boolean }): Promise<{
   run: AllotmentCheckRunDto;
   scheduler: AllotmentSchedulerStatusDto;
 }> {
@@ -462,7 +452,13 @@ export function seedLocalMockFixtures(payload: {
   ipoId: string;
   entries: Array<{
     pan: string;
-    outcome: 'ALLOTTED' | 'NOT_ALLOTTED' | 'RESULT_NOT_PUBLISHED' | 'AMBIGUOUS' | 'NOT_FOUND' | 'PROVIDER_UNAVAILABLE';
+    outcome:
+      | 'ALLOTTED'
+      | 'NOT_ALLOTTED'
+      | 'RESULT_NOT_PUBLISHED'
+      | 'AMBIGUOUS'
+      | 'NOT_FOUND'
+      | 'PROVIDER_UNAVAILABLE';
     allottedUnits?: number;
     remarks?: string;
   }>;

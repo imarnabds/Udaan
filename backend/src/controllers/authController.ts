@@ -1,9 +1,5 @@
 import type { Request, Response } from 'express';
-import {
-  clearCsrfToken,
-  CSRF_COOKIE_NAME,
-  issueCsrfToken,
-} from '../middleware/csrfMiddleware.js';
+import { clearCsrfToken, CSRF_COOKIE_NAME, issueCsrfToken } from '../middleware/csrfMiddleware.js';
 import { User } from '../models/User.js';
 import { recordAuditLog } from '../services/auditService.js';
 import { hashPassword, verifyDummyPassword, verifyPassword } from '../services/passwordService.js';

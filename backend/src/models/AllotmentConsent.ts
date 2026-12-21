@@ -3,10 +3,7 @@ import mongoose, { type Document, Schema } from 'mongoose';
 export type UserConsentStatus = 'PENDING' | 'GRANTED' | 'REVOKED';
 export type AdminConsentStatus = 'PENDING' | 'VERIFIED' | 'REVOKED';
 export type ConsentProofSource =
-  | 'NOT_COLLECTED'
-  | 'WRITTEN'
-  | 'VERBAL_RECORDED'
-  | 'DIGITAL_AUTHORIZATION';
+  'NOT_COLLECTED' | 'WRITTEN' | 'VERBAL_RECORDED' | 'DIGITAL_AUTHORIZATION';
 
 export interface IAllotmentConsent extends Document {
   _id: mongoose.Types.ObjectId;

@@ -55,7 +55,10 @@ const optionalNullableDateSchema = z
   .union([
     z.null(),
     z.literal('').transform(() => null),
-    z.string().min(1).pipe(z.coerce.date({ message: 'Invalid date format' })),
+    z
+      .string()
+      .min(1)
+      .pipe(z.coerce.date({ message: 'Invalid date format' })),
     z.date(),
   ])
   .optional();

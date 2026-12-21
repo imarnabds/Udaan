@@ -15,7 +15,10 @@ import {
   updateUserGateConsent,
   verifyAdminGateConsent,
 } from '../services/allotment/consentService.js';
-import { clearMockAllotmentFixtures, setMockAllotmentFixtures } from '../services/allotment/providers/mockAllotmentProvider.js';
+import {
+  clearMockAllotmentFixtures,
+  setMockAllotmentFixtures,
+} from '../services/allotment/providers/mockAllotmentProvider.js';
 import { assessIpoProviderFeasibility } from '../services/allotment/providers/providerFeasibility.js';
 import { listAllRegistrarDescriptors } from '../services/allotment/providers/providerRegistry.js';
 import { recordAuditLog } from '../services/auditService.js';
@@ -262,10 +265,7 @@ export async function verifyAdminConsentController(req: Request, res: Response):
   sendSuccess(res, { consent });
 }
 
-export async function bulkVerifyAdminConsentController(
-  req: Request,
-  res: Response,
-): Promise<void> {
+export async function bulkVerifyAdminConsentController(req: Request, res: Response): Promise<void> {
   const adminId = req.auth!.user._id;
   const payload = req.validatedBody as {
     applicationIds: string[];
@@ -423,7 +423,13 @@ export async function seedMockFixturesController(req: Request, res: Response): P
     ipoId: string;
     entries: Array<{
       pan: string;
-      outcome: 'ALLOTTED' | 'NOT_ALLOTTED' | 'RESULT_NOT_PUBLISHED' | 'AMBIGUOUS' | 'NOT_FOUND' | 'PROVIDER_UNAVAILABLE';
+      outcome:
+        | 'ALLOTTED'
+        | 'NOT_ALLOTTED'
+        | 'RESULT_NOT_PUBLISHED'
+        | 'AMBIGUOUS'
+        | 'NOT_FOUND'
+        | 'PROVIDER_UNAVAILABLE';
       allottedUnits?: number;
       remarks?: string;
     }>;

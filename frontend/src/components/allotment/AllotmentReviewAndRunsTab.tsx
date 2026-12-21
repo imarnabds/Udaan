@@ -46,7 +46,12 @@ export function AllotmentReviewAndRunsTab({ selectedIpoId }: AllotmentReviewAndR
   const ipoIdParam = selectedIpoId !== 'ALL' ? selectedIpoId : undefined;
 
   const recordsQuery = useQuery({
-    queryKey: ['admin', 'allotment', 'records', { page: recordPage, ipoId: ipoIdParam, reviewState }],
+    queryKey: [
+      'admin',
+      'allotment',
+      'records',
+      { page: recordPage, ipoId: ipoIdParam, reviewState },
+    ],
     queryFn: () =>
       fetchVerificationRecords({
         page: recordPage,
@@ -173,7 +178,9 @@ export function AllotmentReviewAndRunsTab({ selectedIpoId }: AllotmentReviewAndR
                           </div>
                         </TableCell>
                         <TableCell>
-                          <div className="text-xs font-medium text-foreground">{rec.sourceType}</div>
+                          <div className="text-xs font-medium text-foreground">
+                            {rec.sourceType}
+                          </div>
                           <div className="text-[11px] text-muted-foreground">
                             {rec.matchType} ({Math.round(rec.confidence * 100)}%)
                           </div>

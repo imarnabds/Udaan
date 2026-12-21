@@ -211,8 +211,7 @@ export async function updateIpoController(req: Request, res: Response): Promise<
 
   const nextOpenDate = payload.openDate ?? ipo.openDate;
   const nextCloseDate = payload.closeDate ?? ipo.closeDate;
-  const nextListingDate =
-    payload.listingDate !== undefined ? payload.listingDate : ipo.listingDate;
+  const nextListingDate = payload.listingDate !== undefined ? payload.listingDate : ipo.listingDate;
 
   if (nextCloseDate.getTime() < nextOpenDate.getTime()) {
     throw new BadRequestError('Closing date must be on or after the opening date');

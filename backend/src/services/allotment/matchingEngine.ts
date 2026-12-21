@@ -12,7 +12,11 @@ import {
   type VerificationMatchType,
   type VerificationReviewState,
 } from '../../models/AllotmentVerificationRecord.js';
-import { Application, type ApplicationStatus, type IApplication } from '../../models/Application.js';
+import {
+  Application,
+  type ApplicationStatus,
+  type IApplication,
+} from '../../models/Application.js';
 import { Ipo, type RegistrarCode } from '../../models/Ipo.js';
 import {
   emitAllotmentRunUpdated,
@@ -75,8 +79,7 @@ async function applyVerifiedApplicationStatus(params: {
   const notification = await createNotification({
     userId: userIdStr,
     applicationId: params.app._id,
-    ipoId:
-      (params.app.ipoId as { _id?: mongoose.Types.ObjectId })._id ?? params.app.ipoId,
+    ipoId: (params.app.ipoId as { _id?: mongoose.Types.ObjectId })._id ?? params.app.ipoId,
     type: 'ALLOTMENT_RESULT_VERIFIED',
     message: `${params.ipoName}: Allotment verified (${params.sourceLabel}) for applicant ${params.app.applicantName} — Status updated to "${STATUS_LABEL[params.nextStatus]}".`,
   });
@@ -235,7 +238,8 @@ export async function importOfficialAllotmentReport(params: {
           matchedEntry = nuMatches[0]!;
           matchType = 'NAME_AND_UPI';
           confidence = 0.85;
-          remarks = remarks || 'Matched by normalized name and UPI ID; admin confirmation required.';
+          remarks =
+            remarks || 'Matched by normalized name and UPI ID; admin confirmation required.';
         } else if (nuMatches.length > 1) {
           matchType = 'AMBIGUOUS';
           confidence = 0.5;
@@ -270,7 +274,8 @@ export async function importOfficialAllotmentReport(params: {
       remarks = remarks || 'Report indicates result not published yet; Applied status retained.';
     } else if (row.outcome === 'AMBIGUOUS' && matchType !== 'AMBIGUOUS') {
       summary.ambiguousCount += 1;
-      remarks = remarks || 'Unrecognized or ambiguous status in uploaded report; Applied status retained.';
+      remarks =
+        remarks || 'Unrecognized or ambiguous status in uploaded report; Applied status retained.';
     }
 
     if (matchedEntry) {
@@ -310,11 +315,10 @@ export async function importOfficialAllotmentReport(params: {
     const record = await AllotmentVerificationRecord.create({
       ipoId: ipo._id,
       applicationId: matchedEntry?.app._id ?? null,
-      userId:
-        matchedEntry
-          ? (matchedEntry.app.userId as { _id?: mongoose.Types.ObjectId })._id ??
-            matchedEntry.app.userId
-          : null,
+      userId: matchedEntry
+        ? ((matchedEntry.app.userId as { _id?: mongoose.Types.ObjectId })._id ??
+          matchedEntry.app.userId)
+        : null,
       batchId: batch._id,
       sourceType: 'CSV_XLSX_IMPORT',
       providerCode: sourceRegistrar,
@@ -375,6 +379,46 @@ export async function importOfficialAllotmentReport(params: {
   return { batch, records: createdRecords };
 }
 
+export async function refreshImportBatchSummary(
+  batchId: mongoose.Types.ObjectId | string,
+  applyModeOverride?: ImportBatchApplyMode,
+): Promise<void> {
+  const batch = await AllotmentImportBatch.findById(batchId);
+  if (!batch) {
+    return;
+  }
+
+  const [appliedCount, pendingReviewCount, skippedDecidedCount] = await Promise.all([
+    AllotmentVerificationRecord.countDocuments({
+      batchId: batch._id,
+      reviewState: { $in: ['AUTO_APPLIED', 'APPROVED_AND_APPLIED'] },
+    }),
+    AllotmentVerificationRecord.countDocuments({
+      batchId: batch._id,
+      reviewState: 'PENDING_REVIEW',
+    }),
+    AllotmentVerificationRecord.countDocuments({
+      batchId: batch._id,
+      reviewState: 'DISMISSED',
+      previousApplicationStatus: { $in: ['ALLOTTED', 'NOT_ALLOTTED'] },
+    }),
+  ]);
+
+  batch.summary.appliedCount = appliedCount;
+  batch.summary.pendingReviewCount = pendingReviewCount;
+  batch.summary.skippedAlreadyDecidedCount = skippedDecidedCount;
+  if (applyModeOverride) {
+    batch.applyMode = applyModeOverride;
+  }
+  batch.status =
+    pendingReviewCount > 0
+      ? 'PARTIAL_REVIEW'
+      : batch.applyMode === 'PREVIEW' && appliedCount === 0
+        ? 'PREVIEWED'
+        : 'APPLIED';
+  await batch.save();
+}
+
 export async function resolveVerificationRecord(params: {
   recordId: string;
   adminId: mongoose.Types.ObjectId | string;
@@ -392,18 +436,23 @@ export async function resolveVerificationRecord(params: {
   }
 
   if (params.action === 'DISMISS') {
+    const previousReviewState = record.reviewState;
     record.reviewState = 'DISMISSED';
     record.remarks = params.remarks?.trim() || record.remarks || 'Dismissed by administrator';
     record.resolvedByAdminId = params.adminId as mongoose.Types.ObjectId;
     record.resolvedAt = new Date();
     await record.save();
 
+    if (record.batchId) {
+      await refreshImportBatchSummary(record.batchId);
+    }
+
     await recordAuditLog({
       adminId: params.adminId,
       action: 'DISMISS_VERIFICATION_RECORD',
       entityType: 'ALLOTMENT_CHECK',
       entityId: record._id,
-      previousValues: { reviewState: 'PENDING_REVIEW' },
+      previousValues: { reviewState: previousReviewState },
       newValues: {
         ipoId: record.ipoId.toString(),
         applicationId: record.applicationId?.toString() ?? null,
@@ -425,7 +474,9 @@ export async function resolveVerificationRecord(params: {
       : null);
 
   if (!nextStatus) {
-    throw new BadRequestError('Specify targetStatus (ALLOTTED or NOT_ALLOTTED) to apply this review item');
+    throw new BadRequestError(
+      'Specify targetStatus (ALLOTTED or NOT_ALLOTTED) to apply this review item',
+    );
   }
 
   const [application, ipo] = await Promise.all([
@@ -470,6 +521,10 @@ export async function resolveVerificationRecord(params: {
   record.resolvedByAdminId = params.adminId as mongoose.Types.ObjectId;
   record.resolvedAt = new Date();
   await record.save();
+
+  if (record.batchId) {
+    await refreshImportBatchSummary(record.batchId);
+  }
 
   await recordAuditLog({
     adminId: params.adminId,

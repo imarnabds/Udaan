@@ -84,6 +84,7 @@ export async function runAllotmentVerificationSweep(params?: {
 
   let errorSummary = '';
   let status: IAllotmentCheckRun['status'] = 'COMPLETED';
+  let runDoc: IAllotmentCheckRun | null = null;
 
   try {
     if (!actorId) {
@@ -99,7 +100,7 @@ export async function runAllotmentVerificationSweep(params?: {
         };
 
     const targetIpos = await Ipo.find(ipoFilter);
-    const runDoc = await AllotmentCheckRun.create({
+    runDoc = await AllotmentCheckRun.create({
       ipoId: params?.targetIpoId ?? null,
       triggeredByAdminId: actorId,
       trigger,
@@ -266,6 +267,15 @@ export async function runAllotmentVerificationSweep(params?: {
   } catch (err) {
     status = 'COMPLETED_WITH_ERRORS';
     errorSummary = err instanceof Error ? err.message : 'Unknown scheduler error';
+    const finishedAt = new Date();
+    if (runDoc) {
+      runDoc.status = status;
+      runDoc.metrics = metrics;
+      runDoc.errorSummary = errorSummary;
+      runDoc.finishedAt = finishedAt;
+      await runDoc.save();
+      return runDoc;
+    }
     return AllotmentCheckRun.create({
       ipoId: params?.targetIpoId ?? null,
       triggeredByAdminId: actorId,
@@ -274,7 +284,7 @@ export async function runAllotmentVerificationSweep(params?: {
       metrics,
       errorSummary,
       startedAt,
-      finishedAt: new Date(),
+      finishedAt,
     });
   } finally {
     isSweepRunning = false;

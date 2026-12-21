@@ -2,6 +2,10 @@ import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import {
+  type ProxyTrustMode,
+  validateTrustedProxyEntries,
+} from '../middleware/proxyTrust.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -67,6 +71,43 @@ const envSchema = z.object({
   ALLOTMENT_EXTERNAL_PROVIDERS_ENABLED: booleanEnvSchema(false),
   ALLOTMENT_SCHEDULER_ENABLED: booleanEnvSchema(false),
   ALLOTMENT_SCHEDULER_INTERVAL_MS: z.coerce.number().int().min(5000).max(86_400_000).default(300_000),
+  COOKIE_SAME_SITE: z.enum(['lax', 'none']).optional(),
+  TRUST_PROXY_MODE: z.enum(['none', 'render', 'trusted_ips']).optional(),
+  TRUSTED_PROXY_IPS: z
+    .string()
+    .optional()
+    .transform((val, ctx) => {
+      if (!val || val.trim().length === 0) return [] as string[];
+      const entries = val
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+      try {
+        validateTrustedProxyEntries(entries);
+      } catch (err) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: err instanceof Error ? err.message : 'Invalid TRUSTED_PROXY_IPS',
+        });
+        return z.NEVER;
+      }
+      return entries;
+    }),
+  EDGE_PROXY_SECRET: z
+    .string()
+    .optional()
+    .transform((val, ctx) => {
+      if (!val || val.trim().length === 0) return undefined;
+      const trimmed = val.trim();
+      if (trimmed.length < 32) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'EDGE_PROXY_SECRET must be at least 32 characters long when configured',
+        });
+        return z.NEVER;
+      }
+      return trimmed;
+    }),
 });
 
 export interface AppConfig {
@@ -84,6 +125,10 @@ export interface AppConfig {
   allotmentExternalProvidersEnabled: boolean;
   allotmentSchedulerEnabled: boolean;
   allotmentSchedulerIntervalMs: number;
+  cookieSameSite?: 'lax' | 'none';
+  trustProxyMode: ProxyTrustMode;
+  trustedProxyIps: string[];
+  edgeProxySecret?: string;
 }
 
 let cachedConfig: AppConfig | null = null;
@@ -100,6 +145,14 @@ export function getEnvConfig(forceReload = false): AppConfig {
       .join('; ');
     throw new Error(`Invalid environment configuration: ${issues}`);
   }
+
+  const resolvedProxyMode: ProxyTrustMode =
+    parsed.data.TRUST_PROXY_MODE ??
+    (parsed.data.TRUSTED_PROXY_IPS.length > 0
+      ? 'trusted_ips'
+      : parsed.data.NODE_ENV === 'production'
+        ? 'render'
+        : 'none');
 
   cachedConfig = {
     port: parsed.data.PORT,
@@ -121,11 +174,15 @@ export function getEnvConfig(forceReload = false): AppConfig {
         : parsed.data.ALLOTMENT_EXTERNAL_PROVIDERS_ENABLED,
     allotmentSchedulerEnabled: parsed.data.ALLOTMENT_SCHEDULER_ENABLED,
     allotmentSchedulerIntervalMs: parsed.data.ALLOTMENT_SCHEDULER_INTERVAL_MS,
+    cookieSameSite: parsed.data.COOKIE_SAME_SITE,
+    trustProxyMode: resolvedProxyMode,
+    trustedProxyIps: parsed.data.TRUSTED_PROXY_IPS,
+    edgeProxySecret: parsed.data.EDGE_PROXY_SECRET,
   };
 
   return cachedConfig;
 }
 
 export function isCrossSiteProduction(config: AppConfig = getEnvConfig()): boolean {
-  return config.nodeEnv === 'production' && config.frontendUrl.startsWith('https://');
+  return config.nodeEnv === 'production' && config.cookieSameSite === 'none';
 }

@@ -738,7 +738,7 @@ test.describe('Udaan Investor Workspace End-to-End Flows', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('new user mandatory first-login password creation survives reload, CSRF rotation recovery, and subsequent login with new password', async ({
+  test('new user first-login password change survives reloads, multiple tabs, CSRF rotation recovery, and existing user login', async ({
     browser,
   }) => {
     const consoleErrors: string[] = [];
@@ -762,51 +762,177 @@ test.describe('Udaan Investor Workspace End-to-End Flows', () => {
     await expect(resetDialog).toHaveCount(0);
     await adminContext.close();
 
-    // 2. Raushan logs in with initial password -> forced to /change-password -> reloads page -> updates password -> accesses dashboard
+    // 2. Raushan logs in with initial password -> forced to /change-password -> multi-tab /api/auth/me + reload
     const userContext = await browser.newContext();
-    const userPage = await userContext.newPage();
-    attachConsoleGuards(userPage, consoleErrors);
-    await loginThroughUi(userPage, 'raushan', TEMP_PASS);
-    await expect(userPage).toHaveURL(/\/change-password$/);
+    const tabA = await userContext.newPage();
+    attachConsoleGuards(tabA, consoleErrors);
+    await loginThroughUi(tabA, 'raushan', TEMP_PASS);
+    await expect(tabA).toHaveURL(/\/change-password$/);
 
-    // Reload /change-password to confirm GET /api/auth/me initializes session + CSRF cleanly before POST
-    await userPage.reload();
-    await expect(userPage.getByText('Password Update Required')).toBeVisible();
+    const tabB = await userContext.newPage();
+    attachConsoleGuards(tabB, consoleErrors);
+    await tabB.goto('/change-password');
+    await expect(tabB.getByText('Password Update Required')).toBeVisible();
+    await tabB.close();
 
-    await userPage.getByLabel('Current Password').fill(TEMP_PASS);
-    await userPage.getByLabel('New Password', { exact: true }).fill(NEXT_PASS);
-    await userPage.getByLabel('Confirm New Password').fill(NEXT_PASS);
-    await userPage.getByRole('button', { name: 'Update Password' }).click();
-    await expect(userPage).toHaveURL(/\/dashboard$/);
+    await tabA.reload();
+    await expect(tabA.getByText('Password Update Required')).toBeVisible();
 
-    // Simulate cross-tab CSRF rotation via fetch GET /api/auth/csrf-token?rotate=true, then verify CSRF-protected logout & re-login succeed cleanly
-    await userPage.evaluate(async () => {
+    await tabA.getByLabel('Current Password').fill(TEMP_PASS);
+    await tabA.getByLabel('New Password', { exact: true }).fill(NEXT_PASS);
+    await tabA.getByLabel('Confirm New Password').fill(NEXT_PASS);
+    await tabA.getByRole('button', { name: 'Update Password' }).click();
+    await expect(tabA).toHaveURL(/\/dashboard$/);
+
+    // 3. Simulate cross-tab CSRF rotation via ?rotate=true and verify CSRF-protected logout recovers cleanly
+    await tabA.evaluate(async () => {
       await fetch('/api/auth/csrf-token?rotate=true', { credentials: 'include' });
     });
-    await navigateViaSidebar(userPage, 'Notifications');
-    await expect(userPage.getByRole('heading', { name: 'Notifications' })).toBeVisible();
-
-    // Logout (CSRF-protected POST /api/auth/logout) and log back in with newly created password (old password rejected)
-    const sidebar = userPage.locator('aside[aria-label="Sidebar Container"]');
+    const sidebar = tabA.locator('aside[aria-label="Sidebar Container"]');
     if ((await sidebar.getAttribute('data-expanded')) !== 'true') {
-      await userPage.getByTestId('udaan-sidebar-toggle').click();
+      await tabA.getByTestId('udaan-sidebar-toggle').click();
       await expect(sidebar).toHaveAttribute('data-expanded', 'true');
     }
-    const logoutResponsePromise = userPage.waitForResponse(
+    const logoutResponsePromise = tabA.waitForResponse(
       (res) => res.url().includes('/api/auth/logout') && res.request().method() === 'POST',
     );
     await sidebar.getByRole('button', { name: 'Logout', exact: true }).click();
-    const logoutResponse = await logoutResponsePromise;
-    expect(logoutResponse.status()).toBe(200);
-    await expect(userPage).toHaveURL(/\/login$/);
+    expect((await logoutResponsePromise).status()).toBe(200);
+    await expect(tabA).toHaveURL(/\/login$/);
 
-    await loginThroughUi(userPage, 'raushan', TEMP_PASS);
-    await expect(userPage.getByRole('alert')).toContainText('Invalid username or password');
+    // 4. Old password rejected; existing user logs in with new password
+    await loginThroughUi(tabA, 'raushan', TEMP_PASS);
+    await expect(tabA.getByRole('alert')).toContainText('Invalid username or password');
 
-    await loginThroughUi(userPage, 'raushan', NEXT_PASS);
-    await expect(userPage).toHaveURL(/\/dashboard$/);
+    await loginThroughUi(tabA, 'raushan', NEXT_PASS);
+    await expect(tabA).toHaveURL(/\/dashboard$/);
 
     await userContext.close();
+    expect(consoleErrors).toEqual([]);
+  });
+  test('second browser tab live WebSocket disconnects immediately on logout/password-reset and auth GETs enforce no-store caching', async ({
+    browser,
+  }) => {
+    const consoleErrors: string[] = [];
+
+    // 1. Verify Cache-Control, Pragma, and Vary on GET /api/auth/csrf-token, /me, /socket-token in Tab 1
+    const userContext = await browser.newContext();
+    const tab1 = await userContext.newPage();
+    attachConsoleGuards(tab1, consoleErrors);
+
+    await loginThroughUi(tab1, 'ashutosh', USER_PASSWORD);
+    await expect(tab1).toHaveURL(/\/dashboard$/);
+    await expect(tab1.getByText('Live Sync')).toBeVisible();
+
+    const headerProbe = await tab1.evaluate(async () => {
+      const endpoints = ['/api/auth/csrf-token', '/api/auth/me', '/api/auth/socket-token'];
+      const results: Record<string, { cacheControl: string | null; pragma: string | null; vary: string | null }> = {};
+      for (const ep of endpoints) {
+        const res = await fetch(ep, { credentials: 'include' });
+        results[ep] = {
+          cacheControl: res.headers.get('cache-control'),
+          pragma: res.headers.get('pragma'),
+          vary: res.headers.get('vary'),
+        };
+      }
+      return results;
+    });
+
+    for (const ep of ['/api/auth/csrf-token', '/api/auth/me', '/api/auth/socket-token']) {
+      expect(headerProbe[ep]?.cacheControl).toBe('private, no-store, max-age=0');
+      expect(headerProbe[ep]?.pragma).toBe('no-cache');
+      const varyTokens = (headerProbe[ep]?.vary ?? '')
+        .toLowerCase()
+        .split(',')
+        .map((v) => v.trim());
+      expect(varyTokens).toContain('cookie');
+      expect(varyTokens).toContain('origin');
+    }
+
+    // 2. Open Tab 2 sharing the same browser session -> capture all /socket.io WebSockets (StrictMode dev remounts once)
+    const tab2 = await userContext.newPage();
+    attachConsoleGuards(tab2, consoleErrors);
+    const tab2Sockets: Array<import('@playwright/test').WebSocket> = [];
+    tab2.on('websocket', (ws) => {
+      if (ws.url().includes('/socket.io')) {
+        tab2Sockets.push(ws);
+      }
+    });
+
+    await tab2.goto('/dashboard');
+    await expect(tab2.getByText('Live Sync')).toBeVisible();
+    await expect
+      .poll(() => tab2Sockets.some((ws) => !ws.isClosed()))
+      .toBe(true);
+    const activeTab2Ws = tab2Sockets.find((ws) => !ws.isClosed())!;
+    const activeTab2WsClosed = new Promise<void>((resolve) => {
+      if (activeTab2Ws.isClosed()) {
+        resolve();
+        return;
+      }
+      activeTab2Ws.once('close', () => resolve());
+    });
+
+    // 3. Log out from Tab 1 -> Tab 2's active WebSocket disconnects immediately server-side and redirects out
+    const tab1Sidebar = tab1.locator('aside[aria-label="Sidebar Container"]');
+    if ((await tab1Sidebar.getAttribute('data-expanded')) !== 'true') {
+      await tab1.getByTestId('udaan-sidebar-toggle').click();
+      await expect(tab1Sidebar).toHaveAttribute('data-expanded', 'true');
+    }
+    await tab1Sidebar.getByRole('button', { name: 'Logout', exact: true }).click();
+    await expect(tab1).toHaveURL(/\/login$/);
+
+    await activeTab2WsClosed;
+    expect(activeTab2Ws.isClosed()).toBe(true);
+    await expect(tab2).toHaveURL(/\/login$/);
+
+    await userContext.close();
+
+    // 4. Separate browser context (independent session for same user) loses live WebSocket immediately on admin password reset
+    const ashCtxB = await browser.newContext();
+    const ashPageB = await ashCtxB.newPage();
+    attachConsoleGuards(ashPageB, consoleErrors);
+    const ctxBSockets: Array<import('@playwright/test').WebSocket> = [];
+    ashPageB.on('websocket', (ws) => {
+      if (ws.url().includes('/socket.io')) {
+        ctxBSockets.push(ws);
+      }
+    });
+    await loginThroughUi(ashPageB, 'ashutosh', USER_PASSWORD);
+    await expect(ashPageB).toHaveURL(/\/dashboard$/);
+    await expect(ashPageB.getByText('Live Sync')).toBeVisible();
+    await expect
+      .poll(() => ctxBSockets.some((ws) => !ws.isClosed()))
+      .toBe(true);
+    const activeCtxBWs = ctxBSockets.find((ws) => !ws.isClosed())!;
+    const activeCtxBWsClosed = new Promise<void>((resolve) => {
+      if (activeCtxBWs.isClosed()) {
+        resolve();
+        return;
+      }
+      activeCtxBWs.once('close', () => resolve());
+    });
+
+    const adminCtx = await browser.newContext();
+    const adminPage = await adminCtx.newPage();
+    attachConsoleGuards(adminPage, consoleErrors);
+    await loginThroughUi(adminPage, 'arnab', NEW_ADMIN_PASSWORD);
+    await expect(adminPage).toHaveURL(/\/admin$/);
+    await navigateViaSidebar(adminPage, 'User Management');
+    const ashRow = adminPage.getByRole('row', { name: /@ashutosh/i });
+    await ashRow.getByRole('button', { name: 'Reset', exact: true }).click();
+    const resetDialog = adminPage.getByRole('dialog');
+    await resetDialog.getByLabel('New Password').fill('AshutoshNextE2E#2026!');
+    await resetDialog.getByLabel('Require password change on next login').uncheck();
+    await resetDialog.getByRole('button', { name: 'Reset Password' }).click();
+    await expect(resetDialog).toHaveCount(0);
+
+    await activeCtxBWsClosed;
+    expect(activeCtxBWs.isClosed()).toBe(true);
+    await expect(ashPageB).toHaveURL(/\/login$/);
+
+    await adminCtx.close();
+    await ashCtxB.close();
     expect(consoleErrors).toEqual([]);
   });
 });

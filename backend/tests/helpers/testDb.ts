@@ -32,6 +32,7 @@ export function setupTestEnv(): void {
   process.env.ALLOTMENT_MOCK_PROVIDER_ENABLED = 'true';
   process.env.ALLOTMENT_EXTERNAL_PROVIDERS_ENABLED = 'false';
   process.env.ALLOTMENT_SCHEDULER_ENABLED = 'false';
+  delete process.env.COOKIE_SAME_SITE;
   getEnvConfig(true);
 }
 
@@ -74,8 +75,11 @@ export async function loginAs(
   user: Record<string, unknown>;
 }> {
   const agent = request.agent(app);
+  const csrfInit = await agent.get('/api/auth/csrf-token').expect(200);
+  const csrfInitToken = csrfInit.body.data.csrfToken as string;
   const res = await agent
     .post('/api/auth/login')
+    .set('X-CSRF-Token', csrfInitToken)
     .send({ username, password })
     .expect(200);
 

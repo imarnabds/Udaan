@@ -29,9 +29,9 @@ async function notifyUsersOnIpoPublish(ipoDto: IpoDto): Promise<void> {
     ),
   );
 
-  emitIpoPublished(ipoDto);
+  await emitIpoPublished(ipoDto);
   for (const note of notifications) {
-    emitNotificationNew(note.userId, note);
+    await emitNotificationNew(note.userId, note);
   }
 }
 
@@ -304,7 +304,7 @@ export async function updateIpoController(req: Request, res: Response): Promise<
   if (!wasVisibleToUsers && isVisibleNow) {
     await notifyUsersOnIpoPublish(ipoDto);
   } else if (wasVisibleToUsers && !isVisibleNow) {
-    emitIpoUnpublished({ ipoId: ipoDto.id, ipoName: ipoDto.ipoName });
+    await emitIpoUnpublished({ ipoId: ipoDto.id, ipoName: ipoDto.ipoName });
   }
 
   sendSuccess(res, { ipo: ipoDto });

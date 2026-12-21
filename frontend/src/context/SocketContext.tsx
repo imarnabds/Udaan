@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
 import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
+import { fetchSocketTokenApi } from '@/services/authApi';
 import type { IpoDto, IpoRequestDto, NotificationDto, UserApplicationDto } from '@/types';
 
 export type SocketConnectionState = 'connected' | 'connecting' | 'disconnected';
@@ -16,7 +17,7 @@ const SocketContext = createContext<SocketContextValue>({ status: 'disconnected'
 const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL as string | undefined)?.trim() || undefined;
 
 export function SocketProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<SocketConnectionState>('disconnected');
 
@@ -32,6 +33,11 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       ? io(SOCKET_URL, {
           withCredentials: true,
           transports: ['websocket', 'polling'],
+          auth: (cb) => {
+            void fetchSocketTokenApi()
+              .then((res) => cb({ token: res.socketToken }))
+              .catch(() => cb({}));
+          },
         })
       : io({
           withCredentials: true,
@@ -59,6 +65,11 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
     socket.on('disconnect', () => {
       setStatus('disconnected');
+    });
+
+    socket.on('session:revoked', () => {
+      setStatus('disconnected');
+      void refreshUser();
     });
 
     socket.on('connect_error', () => {
@@ -120,7 +131,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       socket.disconnect();
       setStatus('disconnected');
     };
-  }, [user, queryClient]);
+  }, [user, queryClient, refreshUser]);
 
   return <SocketContext.Provider value={{ status }}>{children}</SocketContext.Provider>;
 }

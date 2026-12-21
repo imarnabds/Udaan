@@ -81,13 +81,14 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const method = (options.method ?? 'GET').toUpperCase();
-  const headers = new Headers(options.headers);
-  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const { _csrfRetried = false, skipAuthRedirect = false, body, ...fetchOptions } = options;
+  const method = (fetchOptions.method ?? 'GET').toUpperCase();
+  const headers = new Headers(fetchOptions.headers);
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const isMutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
   const requiresCsrf = isMutating && path !== '/api/auth/login';
 
-  if (options.body !== undefined && !isFormData && !headers.has('Content-Type')) {
+  if (body !== undefined && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -99,14 +100,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   const requestBody: BodyInit | undefined =
-    options.body === undefined
-      ? undefined
-      : isFormData
-        ? (options.body as FormData)
-        : JSON.stringify(options.body);
+    body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body);
 
   const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
+    ...fetchOptions,
     method,
     headers,
     credentials: 'include',
@@ -118,8 +115,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (!response.ok) {
     const code = payload?.error?.code ?? 'REQUEST_FAILED';
 
-    // Heal out-of-sync double-submit CSRF tokens (e.g. cross-tab rotation) once automatically
-    if (response.status === 403 && code === 'CSRF_INVALID' && requiresCsrf && !options._csrfRetried) {
+    // Heal out-of-sync double-submit CSRF tokens (e.g., cross-tab rotation) once safely
+    if (response.status === 403 && code === 'CSRF_INVALID' && requiresCsrf && !_csrfRetried) {
       const refreshedToken = await ensureCsrfToken(true);
       if (refreshedToken) {
         return apiRequest<T>(path, { ...options, _csrfRetried: true });
@@ -127,12 +124,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     }
 
     const message =
-      response.status === 403 && code === 'CSRF_INVALID' && options._csrfRetried && !readCsrfCookie()
-        ? 'Invalid or missing CSRF token. Your browser may be blocking cross-site security cookies required for this session.'
+      response.status === 403 && code === 'CSRF_INVALID' && _csrfRetried && !readCsrfCookie()
+        ? 'Invalid or missing CSRF token. Your browser may be blocking security cookies required for this session.'
         : (payload?.error?.message ?? `Request failed (${response.status})`);
     const details = payload?.error?.details;
 
-    if (response.status === 401 && !options.skipAuthRedirect && onUnauthorizedCallback) {
+    if (response.status === 401 && !skipAuthRedirect && onUnauthorizedCallback) {
       onUnauthorizedCallback();
     }
 

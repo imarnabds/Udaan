@@ -30,7 +30,8 @@ describe('Health Endpoint (/api/health)', () => {
 
     expect(res.status).toBe(200);
     expect(elapsedMs).toBeLessThan(1000);
-    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['cache-control']).toBe('private, no-store, max-age=0');
+    expect(res.headers['pragma']).toBe('no-cache');
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
 
     expect(res.body).toEqual({
@@ -72,7 +73,8 @@ describe('Health Endpoint (/api/health)', () => {
     try {
       const res = await request(app).get('/api/health');
       expect(res.status).toBe(503);
-      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.headers['cache-control']).toBe('private, no-store, max-age=0');
+    expect(res.headers['pragma']).toBe('no-cache');
       expect(res.body).toEqual({
         success: false,
         data: {

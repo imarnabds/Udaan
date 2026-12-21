@@ -50,6 +50,16 @@ export async function fetchMeApi(): Promise<AuthResponse> {
   });
 }
 
+export async function fetchSocketTokenApi(): Promise<{
+  socketToken: string;
+  expiresInSeconds: number;
+}> {
+  return apiRequest<{ socketToken: string; expiresInSeconds: number }>('/api/auth/socket-token', {
+    method: 'GET',
+    skipAuthRedirect: true,
+  });
+}
+
 export async function changePasswordApi(
   payload: ChangePasswordPayload,
 ): Promise<{ user: UserDto; csrfToken?: string; message: string }> {

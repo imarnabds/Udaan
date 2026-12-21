@@ -228,8 +228,8 @@ export async function createApplicationController(req: Request, res: Response): 
   });
 
   const targetUserIdStr = targetUser._id.toString();
-  emitApplicationCreated(targetUserIdStr, userSocketDto);
-  emitNotificationNew(targetUserIdStr, notification);
+  await emitApplicationCreated(targetUserIdStr, userSocketDto);
+  await emitNotificationNew(targetUserIdStr, notification);
 
   sendSuccess(res, { application: appDto }, 201);
 }
@@ -391,11 +391,11 @@ export async function updateApplicationController(req: Request, res: Response): 
       type: 'APPLICATION_DELETED',
       message: `${targetIpo.ipoName}: Applicant ${previousName} was reassigned by administrator.`,
     });
-    emitApplicationDeleted(previousUserIdStr, {
+    await emitApplicationDeleted(previousUserIdStr, {
       applicationId: appDto.id,
       ipoId: previousIpoIdStr,
     });
-    emitNotificationNew(previousUserIdStr, removalNote);
+    await emitNotificationNew(previousUserIdStr, removalNote);
 
     const newNote = await createNotification({
       userId: appDto.userId,
@@ -403,8 +403,8 @@ export async function updateApplicationController(req: Request, res: Response): 
       type: 'APPLICATION_CREATED',
       message: `${targetIpo.ipoName}: Applicant ${appDto.applicantName} assigned with status "${STATUS_LABEL[appDto.status]}".`,
     });
-    emitApplicationCreated(appDto.userId, userSocketDto);
-    emitNotificationNew(appDto.userId, newNote);
+    await emitApplicationCreated(appDto.userId, userSocketDto);
+    await emitNotificationNew(appDto.userId, newNote);
   } else {
     const message = statusChanged
       ? `${targetIpo.ipoName}: Status for ${appDto.applicantName} changed from "${STATUS_LABEL[previousStatus]}" to "${STATUS_LABEL[appDto.status]}".`
@@ -417,8 +417,8 @@ export async function updateApplicationController(req: Request, res: Response): 
       message,
     });
 
-    emitApplicationUpdated(appDto.userId, userSocketDto);
-    emitNotificationNew(appDto.userId, notification);
+    await emitApplicationUpdated(appDto.userId, userSocketDto);
+    await emitNotificationNew(appDto.userId, notification);
   }
 
   sendSuccess(res, { application: appDto });
@@ -480,11 +480,11 @@ export async function softDeleteApplicationController(
     message: `${ipoName}: Applicant ${application.applicantName} was removed by administrator.`,
   });
 
-  emitApplicationDeleted(targetUserIdStr, {
+  await emitApplicationDeleted(targetUserIdStr, {
     applicationId: application._id.toString(),
     ipoId: ipoIdStr,
   });
-  emitNotificationNew(targetUserIdStr, notification);
+  await emitNotificationNew(targetUserIdStr, notification);
 
   sendSuccess(res, {
     deleted: true,
@@ -520,7 +520,6 @@ export async function getAdminApplicationSensitiveController(
     },
   });
 
-  res.setHeader('Cache-Control', 'no-store');
   sendSuccess(res, {
     id: application._id.toString(),
     pan,

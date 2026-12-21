@@ -115,7 +115,9 @@ export function createHealthRateLimiter(
   };
 
   return rateLimit({
-    windowMs: 15 * 60 * 1000,
+    // Per-minute window so platform health probes (e.g. Render every ~5s) never exhaust the bucket
+    // while still rate-limiting abusive floods.
+    windowMs: 60 * 1000,
     max: maxRequests,
     standardHeaders: true,
     legacyHeaders: false,

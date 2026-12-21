@@ -36,6 +36,7 @@ const hexOrBase64KeySchema = z
 
 const booleanEnvSchema = (defaultValue: boolean) =>
   z.preprocess((val) => {
+    if (val === undefined || val === null) return defaultValue;
     if (typeof val === 'boolean') return val;
     if (typeof val === 'string') {
       const clean = val.trim().toLowerCase();
